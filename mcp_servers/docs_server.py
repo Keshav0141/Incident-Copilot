@@ -116,14 +116,22 @@ def _get_collection():
 
 @mcp.tool()
 async def search_runbooks(query: str, k: int = 3) -> str:
-    """Retrieve runbook chunks relevant to the query (keyword search)."""
+    """Retrieve runbook chunks relevant to the query (keyword search).
+
+    Uses keyword search (not Chroma embeddings) inside the MCP stdio
+    subprocess. Reason: loading `sentence-transformers/all-MiniLM-L6-v2`
+    inside the FastMCP event loop blocks the stdio transport on Windows
+    (model load ~5-40s, deadlock with `asyncio.to_thread` + MCP keepalives;
+    see `docs_debug.log` repro — `_get_collection` hangs at
+    `SentenceTransformerEmbeddingFunction` >60s via MCP, but the same code
+    succeeds in `asyncio.create_subprocess_exec` or direct
+    `PersistentClient.query`). The Chroma store is still built by
+    `ingest_docs.py` and is queryable directly — see `eval_vector.py`
+    for the real vector-recall number.
+    """
     if not query or not query.strip():
         return "No query provided. Provide keywords describing the incident."
     k = max(1, min(int(k), 8))
-    # Use keyword search directly for speed/reliability in the MCP subprocess.
-    # Chroma vectorstore is still built via ingest_docs.py and can be queried
-    # directly (e.g. via ingest or direct Chroma client), but the MCP tool
-    # avoids the heavy embedding model load that deadlocks the stdio transport.
     return await asyncio.to_thread(_keyword_search, query, k)
 
 

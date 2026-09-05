@@ -82,5 +82,26 @@
     "incident": "Order service cannot connect to payment-service at payment.internal:8081 health check failing, plus inventory 503",
     "expected_sources": ["service-orders.log", "#50", "connection-refused.md"],
     "k": 3
+  },
+  {
+    "id": 15,
+    "incident": "Orders involving recently introduced item kinds are rejected — the subsystem that figures out how much to bill has no mapping for the unfamiliar kind and the check aborts",
+    "expected_sources": ["service-orders.log", "#43", "null-pointer.md"],
+    "k": 3,
+    "note": "paraphrased — no NullPointerException/NPE/priceRule/pricing/charge tokens; tests vector vs keyword"
+  },
+  {
+    "id": 16,
+    "incident": "App pods keep getting evicted and restarting while loading initial user data — small containers never complete startup",
+    "expected_sources": ["service-auth.log", "#41", "memory-pressure.md"],
+    "k": 3,
+    "note": "paraphrased — no OutOfMemoryError/heap/GC verbatim; tests semantic recall"
+  },
+  {
+    "id": 17,
+    "incident": "At busy times logins stall — the data store says it's at limit and new checkouts wait a long time then abort",
+    "expected_sources": ["service-orders.log", "#52", "db-timeout.md"],
+    "k": 3,
+    "note": "paraphrased — no connection refused/pool exhausted/Waited 30s verbatim; tests vector recall"
   }
 ]

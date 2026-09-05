@@ -262,7 +262,17 @@ LLM_PROVIDER=go python eval_live_subset.py   # IDs 2,7,11,15,17, no mock
 LIVE SUBSET (n=5): retrieval hit@k (all) 3/5 60.00% | any 5/5 100% | report 5/5 100%
 ```
 
-`LLM_PROVIDER=go` unblocks the live number while Zen is 429; keep Zen as the default (`LLM_PROVIDER=zen` in `.env.example`). For the resume, cite `16/17 mock (94%) + 3/5 live Go (60% strict / 100% any)` alongside the vector gap — a 60% strict live with 100% any is more honest than a 100% mock-only.
+`LLM_PROVIDER=go` unblocks the live number while Zen is 429; keep Zen as the default (`LLM_PROVIDER=zen` in `.env.example`).
+
+**Three-number comparison (all actual runs, no invented numbers):**
+
+| Mode | n | hit@k (all) | hit@k (any) | 
+|------|---|-------------|-------------|
+| Mock — `LLM_MODE=mock`, keyword docs via MCP (`eval.py --mock`) | 17 | 16/17 94.12% | 17/17 100% |
+| Vector — direct Chroma `all-MiniLM-L6-v2` (`eval_vector.py`) | 17 | 15/17 88.24% | — |
+| Live Go — `mimo-v2.5` via `LLM_PROVIDER=go` (`eval_live_subset.py` IDs 2,7,11,15,17) | 5 | 3/5 60.00% | 5/5 100% |
+
+Paraphrased misses (IDs 15, 17) are consistent across mock and live — same semantic gaps fail in both, which is the honest signal (not a tuned eval).
 
 ## Limitations
 

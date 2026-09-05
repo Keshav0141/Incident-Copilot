@@ -11,7 +11,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
 - `Chroma` (persisted at `./chroma_runbooks/`) + `sentence-transformers/all-MiniLM-L6-v2` for docs RAG
-- LLM: OpenCode Zen free-tier via `ChatOpenAI` (`base_url=https://opencode.ai/zen/v1`, model from `ZEN_MODEL_ID`, default `mimo-v2.5-free`), with 429 retry (3 tries, backoff 10s/20s/40s)
+- LLM: OpenCode Zen free-tier via `ChatOpenAI` (`base_url=https://opencode.ai/zen/v1`, model from `ZEN_MODEL_ID`, default `mimo-v2.5-free`), with 429 retry (3 tries, backoff 10s/20s/40s); also supports `LLM_PROVIDER=go` for OpenCode Go (`base_url=https://opencode.ai/zen/go/v1`, model `GO_MODEL_ID` default `mimo-v2.5`, key `OPENCODE_GO_API_KEY`) — `LLM_MODE=mock` takes priority over both
 - FastAPI + CLI, `python-dotenv`
 
 ## Project Structure
@@ -98,6 +98,11 @@ cp .env.example .env            # then edit .env
 OPENCODE_ZEN_API_KEY=<your key>   # from https://opencode.ai/zen
 ZEN_MODEL_ID=mimo-v2.5-free
 EMBEDDING_PROVIDER=local
+LLM_PROVIDER=zen                   # zen (default) | go
+# Go (only when LLM_PROVIDER=go):
+OPENCODE_GO_API_KEY=<your Go key>  # from https://opencode.ai/auth
+OPENCODE_GO_BASE_URL=https://opencode.ai/zen/go/v1
+GO_MODEL_ID=mimo-v2.5
 # optional: LLM_MODE=mock  (deterministic, no network — useful when free tier is 429-limited)
 ```
 
@@ -242,14 +247,22 @@ VECTOR-MODE EVAL  (n=17, k=3, docs via Chroma embeddings)
 
 The paraphrased subset shows the gap: 1/3 keyword vs 2/3 vector — vector closes one miss that keyword cannot.
 
-**Live Zen** — free tier is currently 429 `FreeUsageLimitError` (re-checked 2026-09-05). For a resume line, run a live subset when the quota resets:
+**Live eval (unblocked via Go)** — Zen free tier was 429 `FreeUsageLimitError` during build (re-checked 2026-09-05). Added `LLM_PROVIDER=go` (`llm.py:192`, `OPENCODE_GO_BASE_URL=https://opencode.ai/zen/go/v1`, `GO_MODEL_ID=mimo-v2.5`) as an opt-in second provider; `LLM_MODE=mock` still takes priority. Run the same 5-item subset with Go now instead of waiting:
 
 ```bash
-python eval_live_subset.py   # 5 diverse items (2,7,11,15,17) with real Zen, no mock
-# paste the 4/5 or 5/5 result into the README alongside the mock number
+LLM_PROVIDER=go python eval_live_subset.py   # IDs 2,7,11,15,17, no mock
 ```
 
-A `14/14 mock-only` is weaker than `16/17 mock (94%) + 4/5 live Zen` — keep both.
+```
+--- [2] Payment gateway timeout — verified=True all_hit=True
+--- [7] GC overhead — verified=True all_hit=True
+--- [11] deadlock — verified=True all_hit=True
+--- [15] paraphrased NPE (charge→bill) — verified=True all_hit=False (expected #43 got #47)
+--- [17] paraphrased pool stall — verified=True all_hit=False
+LIVE SUBSET (n=5): retrieval hit@k (all) 3/5 60.00% | any 5/5 100% | report 5/5 100%
+```
+
+`LLM_PROVIDER=go` unblocks the live number while Zen is 429; keep Zen as the default (`LLM_PROVIDER=zen` in `.env.example`). For the resume, cite `16/17 mock (94%) + 3/5 live Go (60% strict / 100% any)` alongside the vector gap — a 60% strict live with 100% any is more honest than a 100% mock-only.
 
 ## Limitations
 

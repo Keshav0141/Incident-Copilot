@@ -12,6 +12,8 @@ load_dotenv()
 
 ZEN_BASE_URL = "https://opencode.ai/zen/v1"
 DEFAULT_MODEL = "mimo-v2.5-free"
+GO_BASE_URL = "https://opencode.ai/zen/go/v1"
+GO_DEFAULT_MODEL = "mimo-v2.5"
 
 
 class _MockResponse:
@@ -188,14 +190,37 @@ _MOCK_INSTANCE = _MockLLM()
 
 
 def get_llm():
-    """Return a ChatOpenAI pointed at Zen, or a mock when LLM_MODE=mock."""
+    """Return ChatOpenAI pointed at the configured provider, or mock.
+
+    Priority: LLM_MODE=mock > LLM_PROVIDER (go|zen, default zen).
+    """
     if os.getenv("LLM_MODE", "").lower() == "mock":
         return _MOCK_INSTANCE
 
-    # Require key for real mode
+    provider = os.getenv("LLM_PROVIDER", "zen").lower()
+
+    if provider == "go":
+        api_key = os.getenv("OPENCODE_GO_API_KEY", "")
+        if not api_key:
+            print("Warning: OPENCODE_GO_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock or set the key.")
+            return _MOCK_INSTANCE
+        base_url = os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL)
+        model = os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL
+        try:
+            from langchain_openai import ChatOpenAI
+        except ImportError as exc:
+            raise SystemExit(f"langchain-openai not installed: {exc}") from exc
+        return ChatOpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            model=model,
+            temperature=0,
+            max_retries=0,
+        )
+
+    # default: zen
     api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
     if not api_key:
-        # No key — fall back to mock with a warning, rather than crashing
         print("Warning: OPENCODE_ZEN_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock explicitly to silence this.")
         return _MOCK_INSTANCE
 

@@ -1,0 +1,86 @@
+[
+  {
+    "id": 1,
+    "incident": "Users are unable to log in, auth-service logs show connection refused to postgres",
+    "expected_sources": ["service-auth.log", "#44", "connection-refused.md"],
+    "k": 3
+  },
+  {
+    "id": 2,
+    "incident": "Payment gateway is timing out, stripe-api POST /v1/charges timed out after 10000ms",
+    "expected_sources": ["service-payments.log", "#42", "db-timeout.md"],
+    "k": 3
+  },
+  {
+    "id": 3,
+    "incident": "Order service threw NullPointerException at PricingEngine.calculate priceRule is null",
+    "expected_sources": ["service-orders.log", "#43", "null-pointer.md"],
+    "k": 3
+  },
+  {
+    "id": 4,
+    "incident": "Payment service OutOfMemoryError: unable to create new native thread during payout batch",
+    "expected_sources": ["service-payments.log", "#49", "memory-pressure.md"],
+    "k": 3
+  },
+  {
+    "id": 5,
+    "incident": "Redis is down, auth-service connection refused to redis.internal:6379 cannot fetch session",
+    "expected_sources": ["service-auth.log", "#45", "connection-refused.md"],
+    "k": 3
+  },
+  {
+    "id": 6,
+    "incident": "Notification emails are not being delivered, SMTP connection refused and SES throttling",
+    "expected_sources": ["service-notifications.log", "#46", "connection-refused.md"],
+    "k": 3
+  },
+  {
+    "id": 7,
+    "incident": "Order service GC overhead limit exceeded while processing a large batch of 50k orders",
+    "expected_sources": ["service-orders.log", "#54", "memory-pressure.md"],
+    "k": 3
+  },
+  {
+    "id": 8,
+    "incident": "TokenService.refresh threw NullPointerException when JWT expired and refresh token was null",
+    "expected_sources": ["service-auth.log", "#51", "authentication-failures.md"],
+    "k": 3
+  },
+  {
+    "id": 9,
+    "incident": "Postgres statement timeout on SELECT FOR UPDATE in order-service, missing index on orders(status)",
+    "expected_sources": ["service-orders.log", "#55", "db-timeout.md"],
+    "k": 3
+  },
+  {
+    "id": 10,
+    "incident": "StripeAdapter.parseResponse NPE because invoice is null on refund webhook",
+    "expected_sources": ["service-payments.log", "#47", "null-pointer.md"],
+    "k": 3
+  },
+  {
+    "id": 11,
+    "incident": "Database deadlock detected in order-service when trying to get lock on orders table",
+    "expected_sources": ["service-orders.log", "#48", "db-timeout.md"],
+    "k": 3
+  },
+  {
+    "id": 12,
+    "incident": "Auth service OutOfMemoryError with Java heap space during cache warmup after deploy",
+    "expected_sources": ["service-auth.log", "#41", "memory-pressure.md"],
+    "k": 3
+  },
+  {
+    "id": 13,
+    "incident": "SES 454 Throttling — maximum sending rate exceeded during bulk email campaign",
+    "expected_sources": ["service-notifications.log", "#53", "connection-refused.md"],
+    "k": 3
+  },
+  {
+    "id": 14,
+    "incident": "Order service cannot connect to payment-service at payment.internal:8081 health check failing, plus inventory 503",
+    "expected_sources": ["service-orders.log", "#50", "connection-refused.md"],
+    "k": 3
+  }
+]

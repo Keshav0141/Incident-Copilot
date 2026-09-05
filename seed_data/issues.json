@@ -1,0 +1,152 @@
+[
+  {
+    "number": 41,
+    "title": "Auth service OOM during cache warmup",
+    "url": "https://github.com/acme/platform/issues/41",
+    "state": "closed",
+    "labels": ["incident", "memory"],
+    "body": "auth-service crashed with OutOfMemoryError: Java heap space at AuthCache.warmup(AuthCache.java:44) during deploy. Heap 512MB insufficient for new user import. Fix: increased heap to 1024MB and added lazy cache loading.",
+    "resolution": "Increased heap to 1024MB, lazy cache loading",
+    "created_at": "2026-08-10"
+  },
+  {
+    "number": 42,
+    "title": "Payment gateway timeout under load",
+    "url": "https://github.com/acme/platform/issues/42",
+    "state": "closed",
+    "labels": ["incident", "timeout"],
+    "body": "Stripe API POST /v1/charges timed out after 10000ms during flash sale. Circuit breaker opened at 78% failure rate. Root cause: missing retry with exponential backoff. Fix applied: added retry policy with jitter and 3 attempts (see runbook db-timeout.md#retry-policy).",
+    "resolution": "Added retry with exponential backoff + jitter, 3 attempts",
+    "created_at": "2026-08-12"
+  },
+  {
+    "number": 43,
+    "title": "NullPointerException in OrderValidator on missing priceRule",
+    "url": "https://github.com/acme/platform/issues/43",
+    "state": "closed",
+    "labels": ["bug", "null-pointer"],
+    "body": "OrderValidator.validate threw NPE at PricingEngine.calculate:112 when priceRule is null for new product categories. Null guard added and default pricing rule fallback implemented.",
+    "resolution": "Null guard + default pricing rule fallback",
+    "created_at": "2026-08-14"
+  },
+  {
+    "number": 44,
+    "title": "Connection refused to postgres — too many connections",
+    "url": "https://github.com/acme/platform/issues/44",
+    "state": "closed",
+    "labels": ["incident", "database"],
+    "body": "payment-service could not connect to postgres: too many connections for role 'payments'. Connection pool (HikariPool) exhausted, active=20 idle=0. Fix: increased max_connections to 100, reduced pool idle timeout, added connection leak detection.",
+    "resolution": "Increased max_connections, reduced pool idle timeout, leak detection",
+    "created_at": "2026-08-15"
+  },
+  {
+    "number": 45,
+    "title": "Redis connection refused breaks auth sessions",
+    "url": "https://github.com/acme/platform/issues/45",
+    "state": "closed",
+    "labels": ["incident", "redis"],
+    "body": "auth-service connection refused to redis.internal:6379 — cannot fetch session. Redis was down after OOM kill. Fix: added redis Sentinel failover and session fallback to database (see runbook connection-refused.md#redis-failover).",
+    "resolution": "Redis Sentinel failover + DB session fallback",
+    "created_at": "2026-08-16"
+  },
+  {
+    "number": 46,
+    "title": "SMTP connection refused — notification delivery failure",
+    "url": "https://github.com/acme/platform/issues/46",
+    "state": "closed",
+    "labels": ["incident", "email"],
+    "body": "notification-service failed to deliver email via smtp.internal:25 — Connection refused. SMTP relay disk full. Fix: cleared queue, added disk alert at 80%, configured fallback to SES.",
+    "resolution": "Cleared queue, disk alert, SES fallback",
+    "created_at": "2026-08-18"
+  },
+  {
+    "number": 47,
+    "title": "NPE in StripeAdapter.parseResponse on null invoice",
+    "url": "https://github.com/acme/platform/issues/47",
+    "state": "closed",
+    "labels": ["bug", "null-pointer", "payments"],
+    "body": "StripeAdapter.parseResponse NPE: Cannot invoke Invoice.getAmount() because invoice is null. Occurs when webhook delivers without invoice object for refunds. Fix: null check and early return with warning log (see runbook null-pointer.md#defensive-checks).",
+    "resolution": "Null check + early return with warning",
+    "created_at": "2026-08-19"
+  },
+  {
+    "number": 48,
+    "title": "Order service deadlock on concurrent updates",
+    "url": "https://github.com/acme/platform/issues/48",
+    "state": "closed",
+    "labels": ["incident", "database"],
+    "body": "Deadlock found when trying to get lock on orders table during concurrent order updates. Caused by inconsistent lock ordering in two transactions. Fix: standardized lock ordering by order_id and reduced transaction scope.",
+    "resolution": "Standardized lock ordering by order_id",
+    "created_at": "2026-08-20"
+  },
+  {
+    "number": 49,
+    "title": "Payment service OutOfMemory — unable to create native thread",
+    "url": "https://github.com/acme/platform/issues/49",
+    "state": "closed",
+    "labels": ["incident", "memory"],
+    "body": "OutOfMemoryError: unable to create new native thread — pthread_create failed (EAGAIN) during payout batch. Too many threads (1200) from unbounded ExecutorService. Fix: bounded thread pool (core 20, max 50) + backpressure (see runbook memory-pressure.md#thread-pool).",
+    "resolution": "Bounded thread pool + backpressure",
+    "created_at": "2026-08-22"
+  },
+  {
+    "number": 50,
+    "title": "Inventory service 503 causes order failures",
+    "url": "https://github.com/acme/platform/issues/50",
+    "state": "closed",
+    "labels": ["incident", "downstream"],
+    "body": "order-service got 503 Service Unavailable from inventory-service during stock check. Root cause: inventory DB connection pool exhausted (same pattern as #44). Fix: applied same pool tuning and added circuit breaker between order->inventory.",
+    "resolution": "Pool tuning + circuit breaker order->inventory",
+    "created_at": "2026-08-23"
+  },
+  {
+    "number": 51,
+    "title": "Auth TokenService refresh NPE on expired token",
+    "url": "https://github.com/acme/platform/issues/51",
+    "state": "closed",
+    "labels": ["bug", "null-pointer", "auth"],
+    "body": "TokenService.refresh NPE at line 142 when refresh token is null after expiry. Triggered when JWT verification fails due to clock skew. Fix: null guard and return 401 to trigger re-login (see authentication-failures.md#token-refresh).",
+    "resolution": "Null guard + 401 re-login flow",
+    "created_at": "2026-08-24"
+  },
+  {
+    "number": 52,
+    "title": "DB connection pool exhausted — order timeout",
+    "url": "https://github.com/acme/platform/issues/52",
+    "state": "closed",
+    "labels": ["incident", "timeout", "database"],
+    "body": "order-service timeout while acquiring DB connection — pool exhausted active=20 idle=0, related to slow postgres query (statement timeout 5000ms). Fix: increased pool to 40, added query timeout, indexed slow query (see runbook db-timeout.md#pool-tuning).",
+    "resolution": "Pool 20->40, query timeout, index",
+    "created_at": "2026-08-25"
+  },
+  {
+    "number": 53,
+    "title": "SES throttling: Maximum sending rate exceeded",
+    "url": "https://github.com/acme/platform/issues/53",
+    "state": "closed",
+    "labels": ["incident", "email", "throttling"],
+    "body": "notification-service hit SES 454 Throttling — Maximum sending rate exceeded during bulk campaign. Rate limit 14/sec breached. Fix: added token bucket rate limiter and queue-based sending with backoff.",
+    "resolution": "Token bucket limiter + queued sending",
+    "created_at": "2026-08-27"
+  },
+  {
+    "number": 54,
+    "title": "GC overhead limit exceeded in OrderBatchJob",
+    "url": "https://github.com/acme/platform/issues/54",
+    "state": "closed",
+    "labels": ["incident", "memory"],
+    "body": "OrderBatchJob.processBatch GC overhead limit exceeded — processing 50k orders in one batch with unbounded list. Fix: paginated batch (1k per page) and increased heap, added GC alert (see runbook memory-pressure.md#batch-sizing).",
+    "resolution": "Paginated batch (1k/page) + GC alert",
+    "created_at": "2026-08-28"
+  },
+  {
+    "number": 55,
+    "title": "Postgres statement timeout on SELECT FOR UPDATE",
+    "url": "https://github.com/acme/platform/issues/55",
+    "state": "closed",
+    "labels": ["incident", "timeout", "database"],
+    "body": "postgres statement timeout 5000ms exceeded on SELECT ... FOR UPDATE in order-service. Missing index on orders(status) caused full table scan. Fix: added partial index and reduced lock hold time.",
+    "resolution": "Partial index on orders(status) + reduced lock time",
+    "created_at": "2026-08-29"
+  }
+]

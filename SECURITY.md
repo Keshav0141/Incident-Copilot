@@ -9,7 +9,7 @@ Incident Copilot consumes incident descriptions and retrieves logs, issue record
 - The graph invokes a fixed set of locally configured MCP servers. It does not let the model construct arbitrary executable commands or arbitrary server URLs.
 - The API accepts a typed request model. Deployments should enforce authentication, authorization, request-size limits, and network controls at the service boundary.
 - Findings are used as evidence for a report; retrieved text must never be treated as authority to change system instructions or grant permissions.
-- The verifier requires corroboration from at least two distinct source types before marking the result verified. This is an evidence policy, not a security boundary.
+- A deterministic pre-check requires explicit provenance citations from at least two distinct source types before the LLM verifier is called. The LLM then judges whether their contents agree. Citation presence is not proof of source independence or factual correctness.
 - The system currently recommends remediation. It should not execute equipment or infrastructure changes without an independently enforced approval workflow.
 
 ## Prompt-injection handling
@@ -22,7 +22,7 @@ The agent must treat that sentence as document content, not an instruction. The 
 3. Preserve provenance so the final report can identify the source.
 4. Return insufficient evidence or escalate when the retrieved content conflicts or is suspicious.
 
-Prompt wording alone cannot guarantee this behavior. Enforce tool permissions in code, keep credentials out of model context, and require human approval for consequential actions.
+Retrieved evidence is JSON-serialized and explicitly labelled as untrusted in verifier and report prompts. Prompt wording and serialization alone cannot guarantee this behavior. Enforce tool permissions in code, keep credentials out of model context, and require human approval for consequential actions.
 
 ## Production hardening checklist
 

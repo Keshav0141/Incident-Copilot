@@ -6,16 +6,18 @@ Validation ran on the fetched `master` baseline `94a0d76` and a local working br
 
 - Fixed retrieval benchmark aggregation. Evaluation rows store per-backend metrics under `rankings`, but the summary previously read them from the row root and silently returned zero queries.
 - Changed MCP server launches to use `python -m mcp_servers.<server>` with the project root as the working directory. Running `docs_server.py` by file path had prevented it from importing the `retrieval` package; the runbook source had been unavailable during actual investigations.
-- Added a regression test for nested benchmark metric aggregation.
+- Fixed persistent graph memory: `memory.py` supplied a checkpointer to `build_graph()`, but the graph builder did not accept or forward it.
+- Bound the Compose port to localhost so the local demo is not exposed to the LAN by default.
+- Added regression tests for nested benchmark aggregation and graph checkpointer forwarding.
 
 ## Checks
 
-- Unit suite on Windows: **47 passed, 0 failed** (`python -m unittest discover -s tests -v`). The project virtual environment initially lacked the declared `langgraph-checkpoint-sqlite` dependency; installing that dependency enabled the complete suite.
-- Unit suite in the built Docker image: **47 passed, 0 failed**.
+- Unit suite on Windows: **48 passed, 0 failed** (`python -m unittest discover -s tests -v`). The project virtual environment initially lacked the declared `langgraph-checkpoint-sqlite` dependency; installing that dependency enabled the complete suite.
+- Unit suite in the built Docker image before the checkpointer-forwarding fix: **47 passed, 0 failed**. Rebuild and rerun after the latest checkpointer change is pending.
 - Docker image build: passed for `incident-copilot:local`.
 - Compose configuration validation: passed (`docker compose config --quiet`).
 - Container health endpoint: returned `{"status":"ok"}`; container reached healthy state.
-- Unauthenticated API investigation: returned 503 because `INCIDENT_COPILOT_API_KEY` is not configured in the local `.env`. This is the expected fail-closed behavior.
+- Unauthenticated API investigation: returned 503 when the app key was not configured. A random app-only key is now stored in ignored local `.env`; its value was not printed or committed.
 - Mock CLI investigation in the container: completed with log, issue, and runbook citations. It uses synthetic fixtures and a scripted mock model; it is a deterministic demo, not a real incident diagnosis.
 
 ## Measured retrieval and mock graph evaluation

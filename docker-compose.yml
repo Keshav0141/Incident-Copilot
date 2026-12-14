@@ -11,7 +11,7 @@ services:
     environment:
       INCIDENT_MEMORY_DB: /var/lib/incident-copilot/checkpoints.sqlite3
     ports:
-      - "${INCIDENT_COPILOT_PORT:-8000}:8000"
+      - "127.0.0.1:${INCIDENT_COPILOT_PORT:-8000}:8000"
     volumes:
       - incident-copilot-data:/var/lib/incident-copilot
     healthcheck:

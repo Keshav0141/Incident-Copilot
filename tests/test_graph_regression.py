@@ -1,0 +1,208 @@
+"""End-to-end regression tests for the compiled LangGraph workflow.
+
+External MCP processes and the LLM are replaced with deterministic fakes. The
+real graph, node functions, evidence gate, retry routing, and report fallback
+remain under test.
+"""
+
+import json
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from graph.build_graph import build_graph
+
+
+class ScriptedLLM:
+    def __init__(self, verifier_responses=None):
+        self.verifier_responses = list(verifier_responses or [])
+        self.prompts = []
+
+    def invoke(self, prompt):
+        self.prompts.append(str(prompt))
+        lower = str(prompt).lower()
+
+        if "you are the planner" in lower:
+            return _Response(
+                json.dumps(
+                    {
+                        "logs": "payment timeout",
+                        "github": "payment gateway timeout",
+                        "docs": "gateway timeout retry",
+                        "plan": "Search all evidence sources.",
+                    }
+                )
+            )
+
+        if "you are the verifier" in lower:
+            if self.verifier_responses:
+                return _Response(json.dumps(self.verifier_responses.pop(0)))
+            return _Response(
+                json.dumps(
+                    {
+                        "verified": True,
+                        "reasoning": "The log and issue evidence agree.",
+                        "missing_angle": "",
+                    }
+                )
+            )
+
+        if "you are the final report writer" in lower:
+            return _Response(
+                "## Root Cause Summary\nPayment gateway timeout is corroborated.\n"
+                "## Sources\n[log: payments.log:12] [issue: #42] "
+                "[runbook: gateway.md#timeouts]"
+            )
+
+        return _Response("unexpected prompt")
+
+
+class _Response:
+    def __init__(self, content):
+        self.content = content
+
+
+class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.llm = ScriptedLLM()
+        self.llm_patch = patch("graph.nodes.get_llm", return_value=self.llm)
+        self.llm_patch.start()
+        self.addCleanup(self.llm_patch.stop)
+
+    async def _run_graph(self, retrieval_side_effect):
+        tool_mock = AsyncMock(side_effect=retrieval_side_effect)
+        with patch("graph.nodes._call_mcp_tool", tool_mock):
+            result = await build_graph().ainvoke(
+                {
+                    "incident_description": "Payment gateway requests are timing out",
+                    "retry_count": 0,
+                    "verified": False,
+                    "verifier_reasoning": "",
+                }
+            )
+        return result, tool_mock
+
+    async def test_graph_verifies_and_reports_corroborated_evidence(self):
+        async def retrieve(server_file, query, extra_kwargs=None):
+            if server_file == "logs_server.py":
+                return "gateway timeout [log: payments.log:12]"
+            if server_file == "github_server.py":
+                return "past incident #42 [issue: #42]"
+            return "retry guidance [runbook: gateway.md#timeouts]"
+
+        result, tool_mock = await self._run_graph(retrieve)
+
+        self.assertTrue(result["verified"])
+        self.assertIn("Root Cause Summary", result["final_report"])
+        self.assertEqual(result["retry_count"], 0)
+        self.assertEqual(tool_mock.await_count, 3)
+        self.assertEqual(
+            len([p for p in self.llm.prompts if "you are the verifier" in p.lower()]),
+            1,
+        )
+
+    async def test_verifier_retry_then_success_uses_second_attempt(self):
+        self.llm.verifier_responses = [
+            {
+                "verified": False,
+                "reasoning": "The first pass needs a broader comparison.",
+                "missing_angle": "gateway connection timeout",
+            },
+            {
+                "verified": True,
+                "reasoning": "The second pass corroborates the failure.",
+                "missing_angle": "",
+            },
+        ]
+
+        async def retrieve(server_file, query, extra_kwargs=None):
+            if server_file == "logs_server.py":
+                return "gateway timeout [log: payments.log:12]"
+            if server_file == "github_server.py":
+                return "past incident #42 [issue: #42]"
+            return "retry guidance [runbook: gateway.md#timeouts]"
+
+        result, tool_mock = await self._run_graph(retrieve)
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["retry_count"], 1)
+        self.assertEqual(tool_mock.await_count, 6)
+        verifier_prompts = [
+            p for p in self.llm.prompts if "you are the verifier" in p.lower()
+        ]
+        planner_prompts = [
+            p for p in self.llm.prompts if "you are the planner" in p.lower()
+        ]
+        self.assertEqual(len(verifier_prompts), 2)
+        self.assertEqual(len(planner_prompts), 2)
+        self.assertIn("gateway connection timeout", planner_prompts[1])
+
+    async def test_insufficient_citations_fail_closed_after_retry_budget(self):
+        async def retrieve(server_file, query, extra_kwargs=None):
+            return "No matching evidence."
+
+        result, tool_mock = await self._run_graph(retrieve)
+
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["retry_count"], 2)
+        self.assertIn("Evidence is insufficient", result["final_report"])
+        self.assertEqual(tool_mock.await_count, 6)
+        # The deterministic citation gate rejects evidence before an LLM verifier call.
+        self.assertFalse(
+            any("you are the verifier" in p.lower() for p in self.llm.prompts)
+        )
+        # An unverified report must not trigger a report-generation LLM call.
+        self.assertFalse(
+            any("you are the final report writer" in p.lower() for p in self.llm.prompts)
+        )
+
+    async def test_llm_rejection_of_conflicting_sources_stays_unverified(self):
+        self.llm.verifier_responses = [
+            {
+                "verified": False,
+                "reasoning": "The sources describe different failure modes.",
+                "missing_angle": "compare gateway timeout signatures",
+            },
+            {
+                "verified": False,
+                "reasoning": "The evidence remains contradictory.",
+                "missing_angle": "",
+            },
+        ]
+
+        async def retrieve(server_file, query, extra_kwargs=None):
+            if server_file == "logs_server.py":
+                return "gateway timeout [log: payments.log:12]"
+            if server_file == "github_server.py":
+                return "database deadlock [issue: #42]"
+            return "unrelated cache guidance [runbook: cache.md#eviction]"
+
+        result, tool_mock = await self._run_graph(retrieve)
+
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["retry_count"], 2)
+        self.assertIn("Evidence is insufficient", result["final_report"])
+        self.assertEqual(tool_mock.await_count, 6)
+        self.assertEqual(
+            len([p for p in self.llm.prompts if "you are the verifier" in p.lower()]),
+            2,
+        )
+
+    async def test_one_retrieval_server_failure_does_not_crash_graph(self):
+        async def retrieve(server_file, query, extra_kwargs=None):
+            if server_file == "logs_server.py":
+                raise RuntimeError("simulated MCP transport failure")
+            if server_file == "github_server.py":
+                return "past incident #42 [issue: #42]"
+            return "retry guidance [runbook: gateway.md#timeouts]"
+
+        result, tool_mock = await self._run_graph(retrieve)
+
+        self.assertTrue(result["verified"])
+        self.assertIn("Log search failed", result["log_findings"])
+        self.assertIn("[issue: #42]", result["issue_findings"])
+        self.assertIn("[runbook: gateway.md#timeouts]", result["doc_findings"])
+        self.assertEqual(tool_mock.await_count, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

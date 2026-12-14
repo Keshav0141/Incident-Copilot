@@ -1,0 +1,25 @@
+services:
+  incident-copilot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: incident-copilot:local
+    container_name: incident-copilot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      INCIDENT_MEMORY_DB: /var/lib/incident-copilot/checkpoints.sqlite3
+    ports:
+      - "${INCIDENT_COPILOT_PORT:-8000}:8000"
+    volumes:
+      - incident-copilot-data:/var/lib/incident-copilot
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+
+volumes:
+  incident-copilot-data:

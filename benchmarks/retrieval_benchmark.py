@@ -43,7 +43,8 @@ def parse_runbooks(directory: Path):
     return chunks
 
 
-def vector_rank(query, directory: Path, limit: int):
+def load_vector_collection(directory: Path):
+    """Initialize Chroma and its embedding model once per benchmark run."""
     if not directory.exists():
         return None
     try:
@@ -54,8 +55,20 @@ def vector_rank(query, directory: Path, limit: int):
         )
         client = chromadb.PersistentClient(path=str(directory))
         collection = client.get_collection("runbooks", embedding_function=embedding)
-        if collection.count() == 0:
-            return None
+        return collection if collection.count() else None
+    except Exception as exc:
+        print(
+            f"Vector retrieval unavailable ({type(exc).__name__}); "
+            "vector/hybrid metrics omitted."
+        )
+        return None
+
+
+def vector_rank(query, collection, limit: int):
+    """Query an already initialized collection; never reload the model per prompt."""
+    if collection is None:
+        return None
+    try:
         result = collection.query(
             query_texts=[query], n_results=min(limit, collection.count()),
             include=["documents", "metadatas"],
@@ -70,7 +83,10 @@ def vector_rank(query, directory: Path, limit: int):
             for doc, meta in zip(docs, metas)
         ]
     except Exception as exc:
-        print(f"Vector retrieval unavailable ({type(exc).__name__}); vector/hybrid metrics omitted.")
+        print(
+            f"Vector query failed ({type(exc).__name__}); "
+            "vector/hybrid metrics omitted for this query."
+        )
         return None
 
 
@@ -109,15 +125,15 @@ def main():
     questions = json.loads((ROOT / "eval_questions.json").read_text(encoding="utf-8"))
     chunks = parse_runbooks(ROOT / "seed_data" / "runbooks")
     rows = []
-    vector_available = False
+    vector_collection = load_vector_collection(args.chroma_dir)
+    vector_available = vector_collection is not None
     for question in questions:
         expected = next((s for s in question.get("expected_sources", []) if s.endswith(".md")), None)
         if not expected:
             continue
         query = question["incident"]
         lexical = bm25_rank(query, chunks)
-        vector = vector_rank(query, args.chroma_dir, max(k * 4, 12))
-        vector_available = vector_available or vector is not None
+        vector = vector_rank(query, vector_collection, max(k * 4, 12))
         rankings = {"bm25": lexical[:k]}
         if vector is not None:
             rankings["vector"] = vector[:k]

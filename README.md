@@ -97,3 +97,11 @@ python -m unittest discover -s tests -v
 - Optional `session_id` values enable thread-scoped LangGraph checkpointing in SQLite. The API returns a session ID that can be reused for the same investigation thread. Configure `INCIDENT_MEMORY_DB`; persistent container storage is required.
 - The optional LoRA experiment lives in `ml/finetune_lora.py`. Install `requirements-peft.txt` separately and supply human-labelled JSONL train/validation files. No adapter training result is claimed; see [docs/CONTEXT_PEFT_DEPLOYMENT.md](docs/CONTEXT_PEFT_DEPLOYMENT.md).
 - `Dockerfile` builds the API image. `render.yaml` is a Render deployment blueprint with persistent storage. This repository contains deployment configuration, not a currently running public deployment.
+
+
+## Validation commands
+
+- `python -m unittest discover -s tests -v` runs unit, graph, API, retrieval-metric and SQLite checkpoint tests.
+- `python benchmarks/retrieval_benchmark.py --k 3` compares BM25 with optional persisted Chroma vector and RRF hybrid rankings using runbook-file Recall@k, MRR and nDCG@k. The 17 prompts contain correlated paraphrases; see [docs/REMAINING_VALIDATION.md](docs/REMAINING_VALIDATION.md) before interpreting results.
+- CI runs the deterministic BM25 benchmark and builds the Docker image. A successful image build is not a live cloud deployment.
+- The LoRA experiment requires an independently labelled dataset. The synthetic seed fixtures are not presented as a valid training benchmark.

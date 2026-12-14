@@ -114,7 +114,7 @@ async def evaluate(use_mock: bool = False):
             print(f"[{question.get('id', '?')}] GRAPH ERROR: {exc}")
             continue
 
-        findings = "\\n".join(
+        findings = "\n".join(
             result.get(key, "")
             for key in ("log_findings", "issue_findings", "doc_findings")
         )
@@ -139,7 +139,7 @@ async def evaluate(use_mock: bool = False):
         )
 
     n = len(rows)
-    print("\\n" + "=" * 76)
+    print("\n" + "=" * 76)
     print(f"EVALUATION SUMMARY (n={n})")
     print(f"Strict retrieval success: {totals['retrieval_all']}/{n} = {totals['retrieval_all']/n:.2%}" if n else "Strict retrieval success: n/a")
     print(f"Any-source retrieval success: {totals['retrieval_any']}/{n} = {totals['retrieval_any']/n:.2%}" if n else "Any-source retrieval success: n/a")
@@ -151,7 +151,7 @@ async def evaluate(use_mock: bool = False):
             f"{totals['cause_correct']}/{totals['cause_scored']} = "
             f"{totals['cause_correct']/totals['cause_scored']:.2%}"
         )
-    print("=" * 76)
+    print("\n" + "=" * 76)
     print("WARNING: root-cause score is keyword matching, not semantic or human-graded correctness.")
     print("Paraphrases sharing an issue label are correlated; do not treat rows as independent samples.")
 

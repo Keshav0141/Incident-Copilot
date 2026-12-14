@@ -64,7 +64,7 @@ class InvestigateResponse(BaseModel):
 
 
 def _extract_sources(report: str, findings_text: str = "") -> List[str]:
-    citations = re.findall(r"\\[(?:log|issue|runbook):[^\\]]+\\]", report + "\\n" + findings_text)
+    citations = re.findall(r"\[(?:log|issue|runbook):[^\]]+\]", report + "\\n" + findings_text)
     seen: set[str] = set()
     unique: List[str] = []
     for citation in citations:

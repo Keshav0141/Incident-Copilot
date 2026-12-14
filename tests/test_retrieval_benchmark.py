@@ -1,6 +1,6 @@
 import unittest
 
-from benchmarks.retrieval_benchmark import ndcg, reciprocal_rank, vector_rank
+from benchmarks.retrieval_benchmark import metrics, ndcg, reciprocal_rank, vector_rank
 
 
 class RetrievalBenchmarkMetricTests(unittest.TestCase):
@@ -14,6 +14,16 @@ class RetrievalBenchmarkMetricTests(unittest.TestCase):
     def test_ndcg_rewards_higher_rank(self):
         ranked = [{"filepath": "a.md"}, {"filepath": "b.md"}]
         self.assertGreater(ndcg("a.md", ranked, 2), ndcg("b.md", ranked, 2))
+
+    def test_metrics_reads_nested_rankings_from_benchmark_rows(self):
+        rows = [
+            {"id": 1, "rankings": {"bm25": {"hit": 1, "rr": 1.0, "ndcg": 1.0}}},
+            {"id": 2, "rankings": {"bm25": {"hit": 0, "rr": 0.0, "ndcg": 0.0}}},
+        ]
+        self.assertEqual(
+            metrics(rows, "bm25", 3),
+            {"n_queries": 2, "recall_at_k": 0.5, "mrr": 0.5, "ndcg_at_k": 0.5},
+        )
 
     def test_vector_rank_skips_when_backend_is_unavailable(self):
         self.assertIsNone(vector_rank("database timeout", None, 5))

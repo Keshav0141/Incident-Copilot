@@ -105,7 +105,11 @@ def ndcg(expected: str, ranked: list[dict], k: int) -> float:
 
 
 def metrics(rows, key, k):
-    available = [row[key] for row in rows if key in row]
+    available = [
+        row["rankings"][key]
+        for row in rows
+        if key in row.get("rankings", {})
+    ]
     n = len(available)
     return {
         "n_queries": n,

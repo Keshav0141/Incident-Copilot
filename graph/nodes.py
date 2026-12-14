@@ -41,9 +41,11 @@ async def _call_mcp_tool(server_file: str, query: str, extra_kwargs: dict | None
 
     extra_kwargs = extra_kwargs or {}
     # Use the single query param appropriate to each server; extra_kwargs carries limit/k
+    project_root = Path(__file__).resolve().parent.parent
     params = StdioServerParameters(
         command=sys.executable,
-        args=[str(_server_path(server_file))],
+        args=["-m", f"mcp_servers.{Path(server_file).stem}"],
+        cwd=str(project_root),
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:

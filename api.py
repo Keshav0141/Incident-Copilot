@@ -8,6 +8,7 @@ import re
 import secrets
 import time
 import uuid
+import re as _re
 from typing import List
 
 from dotenv import load_dotenv
@@ -20,12 +21,24 @@ from security import validate_incident
 
 load_dotenv()
 
-from memory import run_investigation, validate_session_id
-
 logger = logging.getLogger("incident_copilot.api")
 MAX_REQUEST_BODY_BYTES = 16 * 1024
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 app = FastAPI(title="Incident Copilot", version="0.3.0")
+_SESSION_ID_RE = _re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+
+
+def validate_session_id(value: str) -> str:
+    """Validate an opaque session identifier without importing the graph stack."""
+    if not isinstance(value, str) or not _SESSION_ID_RE.fullmatch(value):
+        raise ValueError("session_id must be 1-64 safe ASCII letters, digits, '.', '_', ':', or '-'.")
+    return value
+
+
+async def run_investigation(initial: dict, session_id: str | None = None):
+    """Lazy-load the graph so public health/docs work if optional graph imports fail."""
+    from memory import run_investigation as _run_investigation
+    return await _run_investigation(initial, session_id=session_id)
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -162,8 +175,13 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
     timeout_seconds = _request_timeout_seconds()
     started = time.perf_counter()
     try:
+        # Vercel's function filesystem is ephemeral/read-only. Keep the response
+        # session ID for clients, but run statelessly unless a database is explicitly configured.
+        persistence_session = session_id if (
+            os.getenv("INCIDENT_MEMORY_DB") or not os.getenv("VERCEL")
+        ) else None
         result = await asyncio.wait_for(
-            run_investigation(initial, session_id=session_id),
+            run_investigation(initial, session_id=persistence_session),
             timeout=timeout_seconds,
         )
     except asyncio.TimeoutError as exc:

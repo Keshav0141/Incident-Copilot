@@ -71,7 +71,7 @@ class ApiHardeningTests(unittest.TestCase):
 
     def test_successful_investigation_returns_sources(self):
         class FakeGraph:
-            async def ainvoke(self, _initial):
+            async def ainvoke(self, _initial, session_id=None):
                 return {
                     "final_report": "Cause supported [issue: #42].",
                     "log_findings": "[log: payments.log:12]",

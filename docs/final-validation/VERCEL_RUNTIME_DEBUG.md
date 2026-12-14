@@ -35,7 +35,7 @@ Local simulated-Vercel TestClient checks passed:
 | Vercel stateless API regression | passed |
 | In-process MCP dispatch regression | passed |
 
-The full local suite passed **57 tests**. The PR's Vercel preview deployment completed successfully, but Vercel Authentication protects preview HTTP requests, so unauthenticated curl calls receive Vercel's 401 protection response before reaching the application. Production remains on the previous deployment until the remediation PR is approved and merged.
+The full local suite passed **57 tests**. The PR's Vercel preview deployment completed successfully, but Vercel Authentication protects preview HTTP requests, so unauthenticated curl calls receive Vercel's 401 protection response before reaching the application. PR #15 was merged as `ec4851b`; the public production URL was rechecked afterward and still returned HTTP 500 with `X-Vercel-Error: FUNCTION_INVOCATION_FAILED`. The platform exception is unresolved because runtime logs are not available through the connected local credentials.
 
 ## Deployment verification still required
 

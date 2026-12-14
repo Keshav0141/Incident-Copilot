@@ -1,8 +1,132 @@
 # Incident Copilot
 
-Graph-orchestrated DevOps root-cause investigation prototype built with **LangGraph + MCP + LangChain + retrieval**.
+**Evidence-grounded DevOps incident investigation using LangGraph, MCP and retrieval.**
 
-Given an incident description, the system plans sub-queries, searches logs / mock GitHub issues / runbook docs in parallel via MCP tools, checks for corroboration across at least two source types and produces a cited root-cause hypothesis. The report prompt instructs the model to state when evidence is insufficient; this heuristic is not a guarantee against hallucination.
+Incident-Copilot is a research/portfolio prototype that retrieves evidence from logs, historical issue records and runbooks in parallel, checks whether multiple source types corroborate a hypothesis, and returns a cited report or abstains when evidence is insufficient or conflicting.
+
+> **Project status:** core implementation and local validation are complete. Live-provider evaluation, independent human-labelled incident evaluation and public cloud deployment remain outstanding. This is not presented as production-ready software.
+
+[![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
+[Latest post-merge CI run](https://github.com/Keshav0141/Incident-Copilot/actions/runs/49309227274)
+
+## What this project demonstrates
+
+- **Graph orchestration:** LangGraph StateGraph with explicit state, parallel retrieval fan-out, conditional routing and bounded verifier retries.
+- **Tool integration:** three MCP servers for logs, issue records and runbooks.
+- **Evidence verification:** minimum citation coverage across at least two source types followed by semantic corroboration checking.
+- **Safe failure behaviour:** insufficient or conflicting evidence can lead to abstention instead of an unsupported root-cause claim.
+- **Retrieval evaluation:** BM25, optional Chroma vector retrieval and configurable reciprocal-rank fusion (RRF).
+- **Backend reliability:** authenticated FastAPI endpoint, request-size limits, timeouts, structured content-minimizing logs and optional SQLite checkpoints.
+- **Testing and reproducibility:** graph/API regression tests, deterministic synthetic demonstrations, retrieval metrics and Docker/CI validation.
+
+## Architecture
+
+~~~mermaid
+flowchart TD
+    A["Incident description"] --> B["FastAPI / CLI"]
+    B --> C["LangGraph planner"]
+    C --> D["Logs MCP"]
+    C --> E["Issues MCP"]
+    C --> F["Runbooks MCP"]
+    D --> G["Shared graph state"]
+    E --> G
+    F --> G
+    G --> H["Evidence verifier"]
+    H -->|"Retry if budget remains"| C
+    H -->|"Verified or retries exhausted"| I["Report node"]
+    I --> J["Cited report or abstention"]
+    K["SQLite checkpointer"] <--> C
+~~~
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details.
+
+## Measured retrieval results
+
+The local benchmark on the existing 17-prompt development set reported:
+
+| Retriever | Recall@3 |
+|---|---:|
+| BM25 | 88.24% |
+| Chroma vector | 94.12% |
+| RRF hybrid | 88.24% |
+
+Cold vector initialization was approximately **167 seconds** in that environment.
+
+**Interpretation matters:** the 17 prompts include correlated paraphrases and are not independent real incidents. These figures measure runbook retrieval, not end-to-end root-cause accuracy. RRF did not improve over BM25 on this set, so direct vector ranking is the configured runbook mode when the vector backend is available; hybrid RRF remains opt-in with RUNBOOK_RETRIEVAL_MODE=hybrid. BM25 remains the fallback when vector retrieval is unavailable or too slow.
+
+Full metrics and limitations: [retrieval benchmark report](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md).
+
+## Validation status
+
+The post-validation remediation reported:
+
+- **55 tests passed locally**.
+- **55 tests passed in rebuilt Docker**.
+- Project compilation and pip check passed.
+- Docker Compose startup, health and SQLite persistence checks passed.
+- All three deterministic demonstrations passed.
+- [GitHub Actions run #85](https://github.com/Keshav0141/Incident-Copilot/actions/runs/49309227274) passed after merge to master.
+
+These results validate tested software behaviour; they do not establish production accuracy or operational readiness under real incidents.
+
+## Quick start
+
+Requirements: Python 3.11.
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+~~~
+
+Configure provider credentials and a long random INCIDENT_COPILOT_API_KEY in your ignored local .env. Never commit credentials. For deterministic local graph demonstrations, use mock mode.
+
+### Run the demonstrations
+
+~~~bash
+python examples/run_demonstrations.py
+~~~
+
+The script uses synthetic evidence and a mock model. It demonstrates three graph outcomes: corroborated evidence, insufficient evidence and conflicting evidence. It is not a live-provider evaluation.
+
+### Run tests
+
+~~~bash
+python -m compileall .
+python -m unittest discover -s tests -v
+python -m pip check
+~~~
+
+### Run the API
+
+~~~bash
+uvicorn api:app --reload --port 8000
+~~~
+
+GET /health is public. POST /investigate requires X-API-Key. See the API section below and [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md).
+
+### Docker Compose
+
+Configure .env, then:
+
+~~~bash
+docker compose up --build -d
+docker compose ps
+curl http://localhost:8000/health
+~~~
+
+Compose is intended for local validation. It does not configure public TLS, distributed rate limiting or tenant identity.
+
+## Reports and demo material
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Evaluation methodology and limitations](docs/EVALUATION.md)
+- [Production checklist](docs/PRODUCTION_CHECKLIST.md)
+- [Security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md)
+- [Retrieval benchmark report](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md)
+- [Test report](docs/final-validation/TEST_REPORT.md)
+- [Portfolio demo script and interview guide](docs/PORTFOLIO_DEMO.md)
 
 ## Stack
 
@@ -10,7 +134,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 - LangGraph `StateGraph` — conditional edges, parallel fan-out, retry loop
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
-- BM25 + optional Chroma dense retrieval fused with reciprocal-rank fusion in the runbook MCP server; BM25 remains the fallback when the vector index is unavailable. Install `requirements-retrieval.txt` only for local vector benchmarking after reviewing its dependency audit.
+- Configurable runbook retrieval: direct vector ranking by default when the optional Chroma index is available; RRF is opt-in with `RUNBOOK_RETRIEVAL_MODE=hybrid`; BM25 remains the fallback. Review the optional dependency audit before installing `requirements-retrieval.txt`.
 - LLM: OpenCode Zen free-tier via `ChatOpenAI`, with optional OpenCode Go and mock mode
 - FastAPI + CLI, `python-dotenv`
 

@@ -1,0 +1,7 @@
+# Optional environment for the LoRA/PEFT experiment. Install separately from the API.
+-r requirements.txt
+transformers>=4.45.0
+peft>=0.13.0
+datasets>=3.0.0
+accelerate>=1.0.0
+torch>=2.4.0

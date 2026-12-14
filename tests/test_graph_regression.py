@@ -129,8 +129,12 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
         verifier_prompts = [
             p for p in self.llm.prompts if "you are the verifier" in p.lower()
         ]
+        planner_prompts = [
+            p for p in self.llm.prompts if "you are the planner" in p.lower()
+        ]
         self.assertEqual(len(verifier_prompts), 2)
-        self.assertIn("gateway connection timeout", verifier_prompts[1])
+        self.assertEqual(len(planner_prompts), 2)
+        self.assertIn("gateway connection timeout", planner_prompts[1])
 
     async def test_insufficient_citations_fail_closed_after_retry_budget(self):
         async def retrieve(server_file, query, extra_kwargs=None):

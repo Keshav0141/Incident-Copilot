@@ -79,6 +79,9 @@ class InvestigateResponse(BaseModel):
     report: str
     sources: List[str]
     session_id: str
+    verified: bool = False
+    retry_count: int = 0
+    verifier_reasoning: str = ""
 
 
 def _extract_sources(report: str, findings_text: str = "") -> List[str]:
@@ -213,7 +216,14 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
                    re.findall(r"\[(log|issue|runbook):", " ".join(sources), re.IGNORECASE)
                ))},
     )
-    return InvestigateResponse(report=report, sources=sources, session_id=session_id)
+    return InvestigateResponse(
+        report=report,
+        sources=sources,
+        session_id=session_id,
+        verified=bool(result.get("verified", False)),
+        retry_count=int(result.get("retry_count", 0)),
+        verifier_reasoning=str(result.get("verifier_reasoning", "")),
+    )
 
 
 if __name__ == "__main__":

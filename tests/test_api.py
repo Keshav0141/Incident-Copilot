@@ -95,6 +95,9 @@ class ApiHardeningTests(unittest.TestCase):
                     "log_findings": "[log: payments.log:12]",
                     "issue_findings": "[issue: #42]",
                     "doc_findings": "[runbook: gateway.md#timeouts]",
+                    "verified": True,
+                    "retry_count": 1,
+                    "verifier_reasoning": "Corroborated across logs and issues.",
                 }
 
         with patch.object(api, "run_investigation", side_effect=FakeGraph().ainvoke):
@@ -108,6 +111,9 @@ class ApiHardeningTests(unittest.TestCase):
             response.json()["sources"],
             ["[issue: #42]", "[log: payments.log:12]", "[runbook: gateway.md#timeouts]"],
         )
+        self.assertTrue(response.json()["verified"])
+        self.assertEqual(response.json()["retry_count"], 1)
+        self.assertEqual(response.json()["verifier_reasoning"], "Corroborated across logs and issues.")
 
     def test_vercel_request_uses_stateless_graph_without_database(self):
         class FakeGraph:

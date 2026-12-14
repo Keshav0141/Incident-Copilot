@@ -205,8 +205,7 @@ def get_llm():
     if provider == "go":
         api_key = os.getenv("OPENCODE_GO_API_KEY", "")
         if not api_key:
-            print("Warning: OPENCODE_GO_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock or set the key.")
-            return _MOCK_INSTANCE
+            raise RuntimeError("OPENCODE_GO_API_KEY is required when LLM_PROVIDER=go; set LLM_MODE=mock explicitly for local mock execution.")
         base_url = os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL)
         model = os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL
         try:
@@ -225,8 +224,7 @@ def get_llm():
     # default: zen
     api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
     if not api_key:
-        print("Warning: OPENCODE_ZEN_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock explicitly to silence this.")
-        return _MOCK_INSTANCE
+        raise RuntimeError("OPENCODE_ZEN_API_KEY is required when LLM_PROVIDER=zen; set LLM_MODE=mock explicitly for local mock execution.")
 
     model = os.getenv("ZEN_MODEL_ID", DEFAULT_MODEL)
     try:

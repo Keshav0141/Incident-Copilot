@@ -1,16 +1,16 @@
-"""Eval: hand-labeled set of 14 incidents -> hit-rate@k + report citation rate.
+"""End-to-end retrieval, citation, and root-cause proxy evaluation.
 
-Metrics:
-  retrieval_hit@k  — fraction of eval items where *all* expected_sources are
-                     found in the aggregated MCP findings (logs+issues+docs).
-  retrieval_hit_any@k — fraction where *at least one* expected source is found.
-  report_citation_rate — fraction where the final report cites at least one expected source.
+Run with: python eval.py --mock
 
-Prints a table to console and exits non-zero if hit-rate is 0 (sanity guard).
+Root-cause matching is a transparent keyword proxy, not human-graded correctness.
+The labels are grouped by expected issue ID, so paraphrase variants that share
+an issue label are not statistically independent examples.
 """
 
+import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -22,114 +22,148 @@ load_dotenv()
 from graph.build_graph import build_graph
 
 
-def _norm(s: str) -> str:
-    return s.lower()
+ROOT = Path(__file__).resolve().parent
+CITATION_RE = re.compile(r"\\[(log|issue|runbook):\\s*([^\\]]+)\\]", re.IGNORECASE)
 
 
-def _check_expected_in_text(expected: str, text: str) -> bool:
-    """Case-insensitive substring check; handles '#47' and file names."""
-    return _norm(expected) in _norm(text)
+def _norm(value: str) -> str:
+    return value.lower()
+
+
+def _expected_source_in_citation(expected: str, citation: str) -> bool:
+    expected = expected.lower().strip()
+    citation = citation.lower().strip()
+    if expected.startswith("#"):
+        return expected[1:] in citation.lstrip("# ")
+    return expected in citation
+
+
+def _root_cause_match(report: str, label: dict | None) -> bool | None:
+    if not label:
+        return None
+    normalized = _norm(report)
+    return any(term.lower() in normalized for term in label.get("terms", []))
+
+
+def _score_case(expected_sources: list[str], findings: str, report: str, label: dict | None):
+    retrieved = [source for source in expected_sources if source.lower() in findings.lower()]
+    retrieved_any = bool(retrieved)
+    retrieved_all = len(retrieved) == len(expected_sources)
+
+    citations = [f"{kind}: {value.strip()}" for kind, value in CITATION_RE.findall(report)]
+    correct_citations = [
+        citation
+        for citation in citations
+        if any(_expected_source_in_citation(source, citation) for source in expected_sources)
+    ]
+    expected_cited = [
+        source
+        for source in expected_sources
+        if any(_expected_source_in_citation(source, citation) for citation in citations)
+    ]
+
+    citation_precision = len(correct_citations) / len(citations) if citations else 0.0
+    citation_recall = len(expected_cited) / len(expected_sources) if expected_sources else 0.0
+    cause_match = _root_cause_match(report, label)
+
+    return {
+        "retrieval_all": retrieved_all,
+        "retrieval_any": retrieved_any,
+        "citation_precision": citation_precision,
+        "citation_recall": citation_recall,
+        "cause_match": cause_match,
+        "citation_count": len(citations),
+    }
 
 
 async def evaluate(use_mock: bool = False):
     if use_mock:
-        import os
-
         os.environ["LLM_MODE"] = "mock"
 
-    eval_path = Path(__file__).resolve().parent / "eval_questions.json"
-    questions = json.loads(eval_path.read_text(encoding="utf-8"))
-
+    questions = json.loads((ROOT / "eval_questions.json").read_text(encoding="utf-8"))
+    labels = json.loads((ROOT / "eval_root_cause_labels.json").read_text(encoding="utf-8"))
     graph = build_graph()
 
+    totals = {
+        "retrieval_all": 0,
+        "retrieval_any": 0,
+        "citation_precision_sum": 0.0,
+        "citation_recall_sum": 0.0,
+        "cause_correct": 0,
+        "cause_scored": 0,
+    }
     rows = []
-    retrieval_all_hits = 0
-    retrieval_any_hits = 0
-    report_hits = 0
 
-    for q in questions:
-        incident = q["incident"]
-        expected = q.get("expected_sources", [])
-        qid = q.get("id", "?")
-
-        initial: dict = {
-            "incident_description": incident,
+    for question in questions:
+        expected = question.get("expected_sources", [])
+        issue_id = next(
+            (source[1:] for source in expected if source.startswith("#")),
+            None,
+        )
+        label = labels.get(issue_id) if issue_id else None
+        initial = {
+            "incident_description": question["incident"],
             "retry_count": 0,
             "verified": False,
             "verifier_reasoning": "",
         }
+
         try:
             result = await graph.ainvoke(initial)
         except Exception as exc:
-            print(f"[{qid}] ERROR invoking graph: {exc}")
-            rows.append((qid, incident[:60], expected, False, False, False, f"ERROR: {exc}"))
+            print(f"[{question.get('id', '?')}] GRAPH ERROR: {exc}")
             continue
 
+        findings = "\\n".join(
+            result.get(key, "")
+            for key in ("log_findings", "issue_findings", "doc_findings")
+        )
         report = result.get("final_report", "")
-        findings_blob = "\n".join(
-            result.get(k, "") for k in ("log_findings", "issue_findings", "doc_findings")
+        score = _score_case(expected, findings, report, label)
+
+        totals["retrieval_all"] += int(score["retrieval_all"])
+        totals["retrieval_any"] += int(score["retrieval_any"])
+        totals["citation_precision_sum"] += score["citation_precision"]
+        totals["citation_recall_sum"] += score["citation_recall"]
+        if score["cause_match"] is not None:
+            totals["cause_scored"] += 1
+            totals["cause_correct"] += int(score["cause_match"])
+
+        rows.append((question.get("id"), label.get("label") if label else "unlabelled", score))
+        print(
+            f"[{question.get('id', '?'):>2}] retrieval_all={score['retrieval_all']} "
+            f"retrieval_any={score['retrieval_any']} "
+            f"citation_P={score['citation_precision']:.2f} "
+            f"citation_R={score['citation_recall']:.2f} "
+            f"cause_proxy={score['cause_match']}"
         )
-        full_retrieval = findings_blob + "\n" + report  # for lenient check we also include report
-        # Strict retrieval check: expected in findings only
-        all_found_in_findings = all(_check_expected_in_text(e, findings_blob) for e in expected)
-        any_found_in_findings = any(_check_expected_in_text(e, findings_blob) for e in expected)
-        any_found_in_report = any(_check_expected_in_text(e, report) for e in expected)
 
-        if all_found_in_findings:
-            retrieval_all_hits += 1
-        if any_found_in_findings:
-            retrieval_any_hits += 1
-        if any_found_in_report:
-            report_hits += 1
-
-        # Collect citations for debugging
-        cits = re.findall(r"\[(?:log|issue|runbook):[^\]]+\]", report + "\n" + findings_blob)
-
-        rows.append(
-            (
-                qid,
-                incident[:66],
-                expected,
-                all_found_in_findings,
-                any_found_in_findings,
-                any_found_in_report,
-                "; ".join(cits[:4]),
-            )
+    n = len(rows)
+    print("\\n" + "=" * 76)
+    print(f"EVALUATION SUMMARY (n={n})")
+    print(f"Strict retrieval success: {totals['retrieval_all']}/{n} = {totals['retrieval_all']/n:.2%}" if n else "Strict retrieval success: n/a")
+    print(f"Any-source retrieval success: {totals['retrieval_any']}/{n} = {totals['retrieval_any']/n:.2%}" if n else "Any-source retrieval success: n/a")
+    print(f"Mean citation precision: {totals['citation_precision_sum']/n:.2%}" if n else "Mean citation precision: n/a")
+    print(f"Mean citation recall: {totals['citation_recall_sum']/n:.2%}" if n else "Mean citation recall: n/a")
+    if totals["cause_scored"]:
+        print(
+            "Root-cause keyword proxy: "
+            f"{totals['cause_correct']}/{totals['cause_scored']} = "
+            f"{totals['cause_correct']/totals['cause_scored']:.2%}"
         )
-        status = "OK" if any_found_in_findings else "MISS"
-        print(f"[{qid:>2}] {status}  incident: {incident[:68]}")
-        print(f"      expected={expected}  all_in_findings={all_found_in_findings}  report_cited={any_found_in_report}  cits={cits[:3]}")
+    print("=" * 76)
+    print("WARNING: root-cause score is keyword matching, not semantic or human-graded correctness.")
+    print("Paraphrases sharing an issue label are correlated; do not treat rows as independent samples.")
 
-    n = len(questions)
-    hit_all = retrieval_all_hits / n if n else 0
-    hit_any = retrieval_any_hits / n if n else 0
-    report_rate = report_hits / n if n else 0
-
-    print("\n" + "=" * 72)
-    print(f"EVAL RESULTS  (n={n}, k=3 default)")
-    print(f"  retrieval hit@k (all expected sources in findings): {retrieval_all_hits}/{n} = {hit_all:.2%}")
-    print(f"  retrieval hit@k (any expected source in findings) : {retrieval_any_hits}/{n} = {hit_any:.2%}")
-    print(f"  report citation rate (>=1 expected cited in report): {report_hits}/{n} = {report_rate:.2%}")
-    print("=" * 72)
-
-    # Pretty table
-    print(f"\n{'ID':>3}  {'all':>3}  {'any':>3}  {'rpt':>3}  incident")
-    for qid, incident_snip, expected, all_f, any_f, rpt, cits in rows:
-        print(f"{str(qid):>3}  {str(all_f):>3}  {str(any_f):>3}  {str(rpt):>3}  {incident_snip}  expected={expected}")
-
-    return hit_any
+    return totals
 
 
 def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Run Incident Copilot eval")
-    parser.add_argument("--mock", action="store_true", help="Force mock LLM")
+    parser = argparse.ArgumentParser(description="Evaluate Incident Copilot")
+    parser.add_argument("--mock", action="store_true", help="Use deterministic mock LLM")
     args = parser.parse_args()
-
-    hit = asyncio.run(evaluate(use_mock=args.mock))
-    if hit == 0:
-        print("\nWARNING: hit-rate is 0 — check seed data and tool wiring.")
+    totals = asyncio.run(evaluate(use_mock=args.mock))
+    if not totals["retrieval_any"]:
         sys.exit(1)
 
 

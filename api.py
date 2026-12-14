@@ -12,6 +12,7 @@ from typing import List
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
 
@@ -22,6 +23,7 @@ load_dotenv()
 from memory import run_investigation, validate_session_id
 
 logger = logging.getLogger("incident_copilot.api")
+MAX_REQUEST_BODY_BYTES = 16 * 1024
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 app = FastAPI(title="Incident Copilot", version="0.3.0")
 
@@ -36,7 +38,10 @@ class JsonLogFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }
-        for field in ("request_id", "method", "path", "status_code", "duration_ms", "event"):
+        for field in (
+            "request_id", "method", "path", "status_code", "duration_ms", "event",
+            "verified", "retry_count", "citation_count", "source_count",
+        ):
             if hasattr(record, field):
                 payload[field] = getattr(record, field)
         if record.exc_info:
@@ -101,7 +106,20 @@ async def request_observability(request: Request, call_next):
     started = time.perf_counter()
     status_code = 500
     try:
-        response = await call_next(request)
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                request_size = int(content_length)
+            except ValueError:
+                response = JSONResponse({"detail": "Invalid Content-Length header."}, status_code=400)
+            else:
+                response = (
+                    JSONResponse({"detail": "Request body exceeds the 16 KB limit."}, status_code=413)
+                    if request_size > MAX_REQUEST_BODY_BYTES
+                    else await call_next(request)
+                )
+        else:
+            response = await call_next(request)
         status_code = response.status_code
         response.headers["X-Request-ID"] = request_id
         return response
@@ -170,7 +188,12 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
     logger.info(
         "investigation_complete",
         extra={"event": "investigation_complete",
-               "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
+               "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+               "verified": bool(result.get("verified", False)),
+               "retry_count": int(result.get("retry_count", 0)),
+               "citation_count": len(sources), "source_count": len(set(
+                   re.findall(r"\[(log|issue|runbook):", " ".join(sources), re.IGNORECASE)
+               ))},
     )
     return InvestigateResponse(report=report, sources=sources, session_id=session_id)
 

@@ -1,13 +1,17 @@
 """LangGraph nodes for Incident Copilot."""
 
 import json
+import logging
 import re
 import sys
+import time
 from pathlib import Path
 
 from graph.state import AgentState
 from llm import get_llm, invoke_llm
 from security import corroborating_source_types, format_untrusted_evidence
+
+metrics_logger = logging.getLogger("incident_copilot.metrics")
 
 # ---- helpers ----
 
@@ -152,30 +156,51 @@ Guidelines:
 async def logs_node(state: AgentState) -> dict:
     plan = state.get("plan", {})
     query = plan.get("logs", state.get("incident_description", "")) if isinstance(plan, dict) else str(plan)
+    started = time.perf_counter()
     try:
         findings = await _call_mcp_tool("logs_server.py", query, {"limit": 20})
     except Exception as exc:
         findings = f"Log search failed: {exc}"
+    metrics_logger.info(
+        "retrieval_complete source=logs duration_ms=%.2f citation_count=%d failed=%s",
+        (time.perf_counter() - started) * 1000,
+        len(re.findall(r"\[log:[^\]]+\]", findings, re.IGNORECASE)),
+        findings.startswith("Log search failed:"),
+    )
     return {"log_findings": findings}
 
 
 async def github_node(state: AgentState) -> dict:
     plan = state.get("plan", {})
     query = plan.get("github", state.get("incident_description", "")) if isinstance(plan, dict) else str(plan)
+    started = time.perf_counter()
     try:
         findings = await _call_mcp_tool("github_server.py", query)
     except Exception as exc:
         findings = f"Issue search failed: {exc}"
+    metrics_logger.info(
+        "retrieval_complete source=issues duration_ms=%.2f citation_count=%d failed=%s",
+        (time.perf_counter() - started) * 1000,
+        len(re.findall(r"\[issue:[^\]]+\]", findings, re.IGNORECASE)),
+        findings.startswith("Issue search failed:"),
+    )
     return {"issue_findings": findings}
 
 
 async def docs_node(state: AgentState) -> dict:
     plan = state.get("plan", {})
     query = plan.get("docs", state.get("incident_description", "")) if isinstance(plan, dict) else str(plan)
+    started = time.perf_counter()
     try:
         findings = await _call_mcp_tool("docs_server.py", query, {"k": 3})
     except Exception as exc:
         findings = f"Runbook search failed: {exc}"
+    metrics_logger.info(
+        "retrieval_complete source=runbooks duration_ms=%.2f citation_count=%d failed=%s",
+        (time.perf_counter() - started) * 1000,
+        len(re.findall(r"\[runbook:[^\]]+\]", findings, re.IGNORECASE)),
+        findings.startswith("Runbook search failed:"),
+    )
     return {"doc_findings": findings}
 
 

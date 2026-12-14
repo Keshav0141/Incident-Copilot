@@ -53,6 +53,24 @@ class ApiHardeningTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
+    def test_investigate_rejects_oversized_request_body(self):
+        response = self.client.post(
+            "/investigate",
+            content=json.dumps({"incident": "x" * 20_000}),
+            headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 413)
+
+    def test_malformed_json_is_rejected_without_logging_body(self):
+        sensitive = '{"incident":"synthetic-customer-token=do-not-log"'
+        with self.assertLogs("incident_copilot.api", level="INFO") as captured:
+            response = self.client.post(
+                "/investigate", content=sensitive,
+                headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("synthetic-customer-token", "\n".join(captured.output))
+
     def test_investigation_timeout_returns_504(self):
         class SlowGraph:
             async def ainvoke(self, _initial, session_id=None):

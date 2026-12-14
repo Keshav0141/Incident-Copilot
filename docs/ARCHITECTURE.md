@@ -40,7 +40,7 @@ A simple sequential chain would make the three retrieval calls one after another
 
 ## Retrieval note
 
-The runbook MCP server currently uses keyword retrieval in its stdio process because loading the sentence-transformer model there caused a Windows transport hang. Chroma is populated separately and evaluated directly by `eval_vector.py`. Therefore, the graph's MCP runbook path and the standalone vector evaluation are distinct execution paths.
+The runbook MCP server uses BM25 plus Chroma vector retrieval with reciprocal-rank fusion when the persisted `runbooks` collection and embedding model are available. Missing, corrupt, or slow vector retrieval falls back to BM25. The API-only Docker image intentionally omits Chroma and the embedding model, so it uses the fallback unless those dependencies and the index are provisioned separately. The benchmark measures the standalone retriever over the checked-out seed runbooks; it does not establish independent production performance.
 
 ## Reliability boundaries
 

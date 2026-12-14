@@ -55,7 +55,7 @@ class ApiHardeningTests(unittest.TestCase):
 
     def test_investigation_timeout_returns_504(self):
         class SlowGraph:
-            async def ainvoke(self, _initial):
+            async def ainvoke(self, _initial, session_id=None):
                 await asyncio.sleep(0.05)
                 return {"final_report": "too late"}
 

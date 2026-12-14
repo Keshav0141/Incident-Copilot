@@ -35,7 +35,7 @@ def _expected_source_in_citation(expected: str, kind: str, value: str) -> bool:
     value = value.lower().strip()
     if expected.startswith("#"):
         return kind.lower() == "issue" and re.search(
-            rf"#?{re.escape(expected[1:])}\\b", value
+            rf"#?{re.escape(expected[1:])}\b", value
         ) is not None
     return expected in value
 

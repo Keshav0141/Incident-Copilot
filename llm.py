@@ -221,12 +221,18 @@ def get_llm():
             max_retries=0,
         )
 
-    # default: zen
+    if provider != "zen":
+        raise RuntimeError(f"Unsupported LLM_PROVIDER={provider!r}; configure LLM_PROVIDER=zen or set LLM_MODE=mock.")
+
+    # Zen is the supported live provider.
     api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
     if not api_key:
         raise RuntimeError("OPENCODE_ZEN_API_KEY is required when LLM_PROVIDER=zen; set LLM_MODE=mock explicitly for local mock execution.")
 
-    model = os.getenv("ZEN_MODEL_ID", DEFAULT_MODEL)
+    configured_model = os.getenv("ZEN_MODEL_ID")
+    if configured_model == "":
+        raise RuntimeError("ZEN_MODEL_ID must not be empty.")
+    model = configured_model or DEFAULT_MODEL
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:

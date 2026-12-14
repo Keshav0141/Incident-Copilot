@@ -2,6 +2,7 @@
 
 import json
 import os
+import random
 import re
 import time
 from pathlib import Path
@@ -215,6 +216,7 @@ def get_llm():
             api_key=api_key,
             model=model,
             temperature=0,
+            timeout=_provider_timeout(),
             max_retries=0,
         )
 
@@ -235,29 +237,48 @@ def get_llm():
         api_key=api_key,
         model=model,
         temperature=0,
-        max_retries=0,  # we handle 429 ourselves
+        timeout=_provider_timeout(),
+        max_retries=0,  # retries are handled in invoke_llm
     )
 
 
+def _provider_timeout() -> float:
+    """Per-request timeout passed to the provider's HTTP client."""
+    value = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "30"))
+    if value <= 0:
+        raise ValueError("LLM_REQUEST_TIMEOUT_SECONDS must be positive.")
+    return value
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """Retry only rate limits and transient upstream/network failures."""
+    status = getattr(exc, "status_code", None)
+    if status is not None and (status == 429 or 500 <= int(status) <= 599):
+        return True
+    message = str(exc).lower()
+    return any(token in message for token in (
+        "429", "rate limit", "too many requests", "freeusagelimit",
+        "502", "503", "504", "server error", "temporarily unavailable",
+        "timed out", "timeout", "connection reset", "connection error",
+    ))
+
+
 def invoke_llm(llm, prompt) -> str:
-    """Invoke with 3-try exponential backoff on 429/rate-limit."""
-    last_exc = None
-    for attempt in range(3):
+    """Invoke with bounded exponential backoff for transient provider failures."""
+    attempts = max(1, min(int(os.getenv("LLM_MAX_ATTEMPTS", "3")), 5))
+    base_delay = max(0.0, float(os.getenv("LLM_RETRY_BASE_SECONDS", "1")))
+    for attempt in range(attempts):
         try:
-            # llm may be mock or ChatOpenAI; both expose .invoke
             result = llm.invoke(prompt)
             content = getattr(result, "content", str(result))
             return content if isinstance(content, str) else str(content)
         except Exception as exc:
-            last_exc = exc
-            msg = str(exc).lower()
-            is_429 = "429" in msg or "rate limit" in msg or "too many requests" in msg or "freeusagelimit" in msg
-            if is_429 and attempt < 2:
-                wait = 10 * (2 ** attempt)
-                print(f"LLM rate-limited (attempt {attempt+1}/3), retrying in {wait}s ...")
-                time.sleep(wait)
-                continue
-            raise
-    if last_exc:
-        raise last_exc
-    return ""
+            if not _is_retryable(exc) or attempt == attempts - 1:
+                raise
+            delay = min(base_delay * (2 ** attempt), 8.0) * random.uniform(0.8, 1.2)
+            print(
+                f"Transient LLM provider error ({attempt + 1}/{attempts}); "
+                f"retrying in {delay:.2f}s."
+            )
+            time.sleep(delay)
+    raise RuntimeError("LLM invocation exhausted retries without a result.")

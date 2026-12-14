@@ -89,11 +89,13 @@ def ndcg(expected: str, ranked: list[dict], k: int) -> float:
 
 
 def metrics(rows, key, k):
-    n = len(rows)
+    available = [row[key] for row in rows if key in row]
+    n = len(available)
     return {
-        "recall_at_k": sum(row[key]["hit"] for row in rows) / n if n else 0.0,
-        "mrr": sum(row[key]["rr"] for row in rows) / n if n else 0.0,
-        "ndcg_at_k": sum(row[key]["ndcg"] for row in rows) / n if n else 0.0,
+        "n_queries": n,
+        "recall_at_k": sum(item["hit"] for item in available) / n if n else 0.0,
+        "mrr": sum(item["rr"] for item in available) / n if n else 0.0,
+        "ndcg_at_k": sum(item["ndcg"] for item in available) / n if n else 0.0,
     }
 
 
@@ -130,7 +132,8 @@ def main():
             }
         rows.append(row)
 
-    summary = {name: metrics(rows, name, k) for name in rows[0]["rankings"]}
+    backend_names = sorted({name for row in rows for name in row["rankings"]})
+    summary = {name: metrics(rows, name, k) for name in backend_names}
     output = {
         "k": k, "n_prompts": len(rows),
         "independence_warning": "17 prompts include correlated paraphrases; not 17 independent incidents.",

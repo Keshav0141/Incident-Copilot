@@ -284,9 +284,9 @@ def report_node(state: AgentState) -> dict:
         available_sources = corroborating_source_types(log_f, issue_f, doc_f)
         return {
             "final_report": (
-                "## Investigation status\\n"
-                "Evidence is insufficient to determine a definitive root cause.\\n\\n"
-                f"Verified source types: {', '.join(available_sources) if available_sources else 'none'}.\\n"
+                "## Investigation status\n"
+                "Evidence is insufficient to determine a definitive root cause.\n\n"
+                f"Verified source types: {', '.join(available_sources) if available_sources else 'none'}.\n"
                 "No remediation is recommended until additional evidence is collected."
             )
         }

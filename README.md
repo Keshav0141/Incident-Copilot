@@ -2,7 +2,7 @@
 
 Graph-orchestrated DevOps root-cause investigation prototype built with **LangGraph + MCP + LangChain + retrieval**.
 
-Given an incident description, the system plans sub-queries, searches logs / mock GitHub issues / runbook docs in parallel via MCP tools, verifies corroboration across ≥2 independent sources, and produces a cited root-cause report. If evidence is insufficient it says so rather than hallucinating.
+Given an incident description, the system plans sub-queries, searches logs / mock GitHub issues / runbook docs in parallel via MCP tools, checks for corroboration across at least two source types and produces a cited root-cause hypothesis. The report prompt instructs the model to state when evidence is insufficient; this heuristic is not a guarantee against hallucination.
 
 ## Stack
 
@@ -10,7 +10,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 - LangGraph `StateGraph` — conditional edges, parallel fan-out, retry loop
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
-- `Chroma` (persisted at `./chroma_runbooks/`) + `sentence-transformers/all-MiniLM-L6-v2` for docs RAG
+- `Chroma` (persisted at `./chroma_runbooks/`) + `sentence-transformers/all-MiniLM-L6-v2` for standalone vector retrieval evaluation; the current runbook MCP tool uses a documented keyword fallback
 - LLM: OpenCode Zen free-tier via `ChatOpenAI` (`base_url=https://opencode.ai/zen/v1`, model from `ZEN_MODEL_ID`, default `mimo-v2.5-free`), with 429 retry (3 tries, backoff 10s/20s/40s); also supports `LLM_PROVIDER=go` for OpenCode Go (`base_url=https://opencode.ai/zen/go/v1`, model `GO_MODEL_ID` default `mimo-v2.5`, key `OPENCODE_GO_API_KEY`) — `LLM_MODE=mock` takes priority over both
 - FastAPI + CLI, `python-dotenv`
 
@@ -21,7 +21,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 ├── mcp_servers/
 │   ├── logs_server.py       # search_logs(query, limit) over seed_data/logs.jsonl
 │   ├── github_server.py     # search_issues(query) over seed_data/issues.json
-│   └── docs_server.py       # search_runbooks(query, k) over Chroma / runbooks/*.md
+│   └── docs_server.py       # search_runbooks(query, k) over runbooks/*.md (keyword fallback)
 ├── graph/
 │   ├── state.py             # AgentState TypedDict
 │   ├── nodes.py             # planner/logs/github/docs/aggregator/verifier/report

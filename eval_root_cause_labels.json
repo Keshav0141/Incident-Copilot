@@ -1,0 +1,130 @@
+{
+  "41": {
+    "label": "java_heap_exhaustion",
+    "terms": [
+      "outofmemory",
+      "out of memory",
+      "heap",
+      "memory pressure"
+    ]
+  },
+  "42": {
+    "label": "payment_gateway_timeout",
+    "terms": [
+      "gateway timeout",
+      "downstream timeout",
+      "stripe"
+    ]
+  },
+  "43": {
+    "label": "null_reference_in_pricing",
+    "terms": [
+      "nullpointer",
+      "null pointer",
+      "null guard",
+      "nullable"
+    ]
+  },
+  "44": {
+    "label": "database_connection_capacity",
+    "terms": [
+      "connection refused",
+      "connection pool",
+      "too many connections"
+    ]
+  },
+  "45": {
+    "label": "redis_dependency_unavailable",
+    "terms": [
+      "redis",
+      "connection refused",
+      "dependency"
+    ]
+  },
+  "46": {
+    "label": "smtp_relay_unavailable",
+    "terms": [
+      "smtp",
+      "relay",
+      "connection refused"
+    ]
+  },
+  "47": {
+    "label": "null_invoice_in_webhook",
+    "terms": [
+      "nullpointer",
+      "null pointer",
+      "invoice",
+      "null check"
+    ]
+  },
+  "48": {
+    "label": "database_deadlock",
+    "terms": [
+      "deadlock",
+      "lock ordering",
+      "transaction lock"
+    ]
+  },
+  "49": {
+    "label": "native_thread_exhaustion",
+    "terms": [
+      "native thread",
+      "thread pool",
+      "outofmemory",
+      "thread exhaustion"
+    ]
+  },
+  "50": {
+    "label": "inventory_dependency_unavailable",
+    "terms": [
+      "inventory",
+      "503",
+      "dependency unavailable"
+    ]
+  },
+  "51": {
+    "label": "null_refresh_token",
+    "terms": [
+      "nullpointer",
+      "null pointer",
+      "refresh token",
+      "null guard"
+    ]
+  },
+  "52": {
+    "label": "database_connection_pool_exhaustion",
+    "terms": [
+      "connection pool",
+      "pool exhausted",
+      "database connection"
+    ]
+  },
+  "53": {
+    "label": "ses_rate_limit",
+    "terms": [
+      "throttling",
+      "rate limit",
+      "token bucket",
+      "sending rate"
+    ]
+  },
+  "54": {
+    "label": "batch_memory_exhaustion",
+    "terms": [
+      "gc overhead",
+      "memory pressure",
+      "heap",
+      "batch"
+    ]
+  },
+  "55": {
+    "label": "missing_database_index",
+    "terms": [
+      "missing index",
+      "partial index",
+      "statement timeout",
+      "query timeout"
+    ]
+  }
+}

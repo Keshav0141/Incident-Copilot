@@ -23,7 +23,7 @@ from graph.build_graph import build_graph
 
 
 ROOT = Path(__file__).resolve().parent
-CITATION_RE = re.compile(r"\\[(log|issue|runbook):\\s*([^\\]]+)\\]", re.IGNORECASE)
+CITATION_RE = re.compile(r"\[(log|issue|runbook):\s*([^\]]+)\]", re.IGNORECASE)
 
 
 def _norm(value: str) -> str:

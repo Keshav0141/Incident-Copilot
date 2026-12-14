@@ -23,7 +23,6 @@ from graph.build_graph import build_graph
 
 logger = logging.getLogger("incident_copilot.api")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-
 app = FastAPI(title="Incident Copilot", version="0.2.0")
 
 
@@ -63,14 +62,14 @@ class InvestigateResponse(BaseModel):
 
 
 def _extract_sources(report: str, findings_text: str = "") -> List[str]:
-    cits = re.findall(r"\\[(?:log|issue|runbook):[^\\]]+\\]", report + "\\n" + findings_text)
+    citations = re.findall(r"\[(?:log|issue|runbook):[^\]]+\]", report + "\n" + findings_text)
     seen: set[str] = set()
-    uniq: List[str] = []
-    for citation in cits:
+    unique: List[str] = []
+    for citation in citations:
         if citation not in seen:
             seen.add(citation)
-            uniq.append(citation)
-    return uniq
+            unique.append(citation)
+    return unique
 
 
 def _request_timeout_seconds() -> float:
@@ -88,13 +87,9 @@ async def require_investigate_access(api_key: str | None = Depends(api_key_heade
     """Authorize the investigate capability using a configured shared API key."""
     configured_key = os.getenv("INCIDENT_COPILOT_API_KEY", "")
     if not configured_key:
-        raise HTTPException(
-            status_code=503,
-            detail="API authentication is not configured on this server.",
-        )
+        raise HTTPException(status_code=503, detail="API authentication is not configured on this server.")
     if not api_key or not secrets.compare_digest(api_key, configured_key):
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
-    # The configured key grants only the investigate capability exposed by this API.
     return "investigate"
 
 
@@ -111,39 +106,27 @@ async def request_observability(request: Request, call_next):
     except Exception:
         logger.exception(
             "request_failed",
-            extra={
-                "event": "request_failed",
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-            },
+            extra={"event": "request_failed", "request_id": request_id,
+                   "method": request.method, "path": request.url.path},
         )
         raise
     finally:
         logger.info(
             "request_complete",
-            extra={
-                "event": "request_complete",
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": status_code,
-                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-            },
+            extra={"event": "request_complete", "request_id": request_id,
+                   "method": request.method, "path": request.url.path,
+                   "status_code": status_code,
+                   "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
         )
 
 
 @app.get("/health")
 def health():
-    # Deliberately reveals process health only, not secrets or provider configuration.
     return {"status": "ok"}
 
 
 @app.post("/investigate", response_model=InvestigateResponse)
-async def investigate(
-    req: InvestigateRequest,
-    _scope: str = Depends(require_investigate_access),
-):
+async def investigate(req: InvestigateRequest, _scope: str = Depends(require_investigate_access)):
     try:
         incident = validate_incident(req.incident)
     except ValueError as exc:
@@ -159,14 +142,12 @@ async def investigate(
     timeout_seconds = _request_timeout_seconds()
     started = time.perf_counter()
     try:
-        result = await asyncio.wait_for(
-            graph.ainvoke(initial),
-            timeout=timeout_seconds,
-        )
+        result = await asyncio.wait_for(graph.ainvoke(initial), timeout=timeout_seconds)
     except asyncio.TimeoutError as exc:
         logger.warning(
             "investigation_timeout",
-            extra={"event": "investigation_timeout", "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
+            extra={"event": "investigation_timeout",
+                   "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
         )
         raise HTTPException(
             status_code=504,
@@ -174,16 +155,14 @@ async def investigate(
         ) from exc
 
     report = result.get("final_report", "")
-    findings_blob = "\\n".join(
+    findings_blob = "\n".join(
         result.get(key, "") for key in ("log_findings", "issue_findings", "doc_findings")
     )
     sources = _extract_sources(report, findings_blob)
     logger.info(
         "investigation_complete",
-        extra={
-            "event": "investigation_complete",
-            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-        },
+        extra={"event": "investigation_complete",
+               "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
     )
     return InvestigateResponse(report=report, sources=sources)
 

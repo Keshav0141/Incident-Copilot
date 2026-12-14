@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, reliability-hardening, end-to-end-graph-regression]
+    branches: [master, reliability-hardening, end-to-end-graph-regression, evaluation-quality-and-adversarial-tests]
   pull_request:
     branches: [master]
 

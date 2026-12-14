@@ -66,6 +66,17 @@ curl -X POST http://localhost:8000/investigate \\
 - Responses include an `X-Request-ID` header. Logs are JSON and include request ID, method, path, status, duration, and investigation timing. Raw incident text, credentials, and retrieved evidence are intentionally excluded from request logs.
 - Keep the API behind TLS and a trusted reverse proxy in any network deployment. This prototype uses one shared API key, not per-user identity, key rotation, or fine-grained multi-tenant authorization.
 
+## Local Docker Compose
+
+Copy `.env.example` to `.env`, configure provider credentials and a long random `INCIDENT_COPILOT_API_KEY`, then run:
+
+```bash
+docker compose up --build -d
+curl http://localhost:8000/health
+```
+
+The Compose setup persists SQLite checkpoints in a named Docker volume. It is for local development; it does not configure public TLS, distributed rate limiting, or tenant identity. See [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) for the remaining external validation and production requirements.
+
 ## CLI
 
 ```bash
@@ -102,6 +113,6 @@ python -m unittest discover -s tests -v
 ## Validation commands
 
 - `python -m unittest discover -s tests -v` runs unit, graph, API, retrieval-metric and SQLite checkpoint tests.
-- `python benchmarks/retrieval_benchmark.py --k 3` compares BM25 with optional persisted Chroma vector and RRF hybrid rankings using runbook-file Recall@k, MRR and nDCG@k. The 17 prompts contain correlated paraphrases; see [docs/REMAINING_VALIDATION.md](docs/REMAINING_VALIDATION.md) before interpreting results.
+- `python benchmarks/retrieval_benchmark.py --k 3` compares BM25 with optional persisted Chroma vector and RRF hybrid rankings using runbook-file Recall@k, MRR and nDCG@k. The vector embedding model and Chroma collection are initialized once per run, not once per prompt. The 17 prompts contain correlated paraphrases; see [docs/REMAINING_VALIDATION.md](docs/REMAINING_VALIDATION.md) and [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) before interpreting results.
 - CI runs the deterministic BM25 benchmark and builds the Docker image. A successful image build is not a live cloud deployment.
 - The LoRA experiment requires an independently labelled dataset. The synthetic seed fixtures are not presented as a valid training benchmark.

@@ -10,7 +10,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 - LangGraph `StateGraph` — conditional edges, parallel fan-out, retry loop
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
-- `Chroma` (persisted at `./chroma_runbooks/`) + `sentence-transformers/all-MiniLM-L6-v2` for standalone vector retrieval evaluation; the current runbook MCP tool uses a documented keyword fallback
+- BM25 + optional Chroma dense retrieval fused with reciprocal-rank fusion in the runbook MCP server; BM25 remains the fallback when the vector index is unavailable. Install `requirements-retrieval.txt` only for local vector benchmarking after reviewing its dependency audit.
 - LLM: OpenCode Zen free-tier via `ChatOpenAI`, with optional OpenCode Go and mock mode
 - FastAPI + CLI, `python-dotenv`
 
@@ -61,9 +61,11 @@ curl -X POST http://localhost:8000/investigate \\
 
 - `GET /health` is public and returns process health only.
 - `POST /investigate` requires the configured API key. The key grants the single `investigate` capability; missing or invalid keys receive HTTP 401.
+- Requests larger than 16 KB are rejected with HTTP 413, and incident descriptions are limited to 4,000 characters.
 - If the server key is unset, `POST /investigate` fails closed with HTTP 503.
 - `INVESTIGATION_TIMEOUT_SECONDS` bounds graph execution (default: 120 seconds); an exceeded deadline returns HTTP 504.
 - Responses include an `X-Request-ID` header. Logs are JSON and include request ID, method, path, status, duration, and investigation timing. Raw incident text, credentials, and retrieved evidence are intentionally excluded from request logs.
+- Lightweight metrics logs record per-source retrieval time and citation count, provider call time and attempt count, and investigation verification/retry totals without recording the prompt or evidence text.
 - Keep the API behind TLS and a trusted reverse proxy in any network deployment. This prototype uses one shared API key, not per-user identity, key rotation, or fine-grained multi-tenant authorization.
 
 ## Local Docker Compose
@@ -94,12 +96,48 @@ Run deterministic graph and API tests with:
 python -m unittest discover -s tests -v
 ```
 
+Run the BM25, vector, and RRF comparison (when the Chroma index and embedding model are available):
+
+```bash
+python benchmarks/retrieval_benchmark.py --k 3 --output artifacts/retrieval-results.json
+```
+
+It reports Recall@1/3/5, MRR, nDCG@3/5, average and first-query latency, per-backend failures, initialization time, and per-case rankings. The bundled 17 prompts are correlated development fixtures, not independent production incidents.
+
+Run the three scripted, synthetic graph demonstrations with:
+
+```bash
+python examples/run_demonstrations.py
+```
+
+This uses deterministic fake evidence and a mock model, and writes `examples/demonstration_results.json`. It demonstrates graph behavior only, not live-provider quality.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `INCIDENT_COPILOT_API_KEY` | Required shared API key for `/investigate`; keep it in an ignored local `.env` or a secret manager. |
+| `LLM_MODE=mock` | Runs the deterministic local mock without a provider request. |
+| `LLM_PROVIDER=zen` or `go` | Selects the configured OpenCode provider. |
+| `OPENCODE_ZEN_API_KEY`, `ZEN_MODEL_ID` | Zen provider credential and model. |
+| `OPENCODE_GO_API_KEY`, `OPENCODE_GO_BASE_URL`, `GO_MODEL_ID` | Go provider credential, endpoint, and model. |
+| `LLM_REQUEST_TIMEOUT_SECONDS`, `LLM_MAX_ATTEMPTS`, `LLM_RETRY_BASE_SECONDS` | Provider timeout and bounded retry settings. |
+| `INVESTIGATION_TIMEOUT_SECONDS` | Overall API graph timeout. |
+| `INCIDENT_MEMORY_DB` | SQLite checkpoint database path; mount persistent storage for containers. |
+| `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS` | Runbook vector/hybrid timeout before BM25 fallback. |
+| `RUNBOOK_RETRIEVAL_MODE` | `vector` (default when Chroma is available) or `hybrid` for explicit RRF fusion; BM25 remains the fallback. |
+
+`EMBEDDING_PROVIDER` in older `.env` files is currently unused; the local Chroma integration selects its sentence-transformer model in code.
+
+The default `requirements.txt` is the API/test dependency set. The optional `requirements-retrieval.txt` adds Chroma and sentence-transformers for local vector work. It is intentionally separate because the current package index has unresolved security advisories for the latest available Chroma/orjson versions.
+
 ## Security and operational limitations
 
 - API-key authentication is a shared-secret capability gate, not enterprise identity management.
 - Request timeouts bound the HTTP request, but cancellation of downstream provider or subprocess work is best-effort; external operations may need their own native timeouts.
 - JSON serialization and prompt instructions reduce prompt-injection risk but do not eliminate it.
 - Citation presence is not proof of independent sources or factual correctness.
+- The 2026-12-14 audit found known advisories in the optional full retrieval requirements (`chromadb` and `orjson`); the API-only Docker requirements had no known findings. The app uses Chroma's local persistent client and does not start its server API. Do not expose a Chroma server with the optional dependency set; see [the security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
 - Use TLS, secret management, provider-side limits, and human review before production deployment.
 
 
@@ -116,3 +154,4 @@ python -m unittest discover -s tests -v
 - `python benchmarks/retrieval_benchmark.py --k 3` compares BM25 with optional persisted Chroma vector and RRF hybrid rankings using runbook-file Recall@k, MRR and nDCG@k. The vector embedding model and Chroma collection are initialized once per run, not once per prompt. The 17 prompts contain correlated paraphrases; see [docs/REMAINING_VALIDATION.md](docs/REMAINING_VALIDATION.md) and [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) before interpreting results.
 - CI runs the deterministic BM25 benchmark and builds the Docker image. A successful image build is not a live cloud deployment.
 - The LoRA experiment requires an independently labelled dataset. The synthetic seed fixtures are not presented as a valid training benchmark.
+- Retrieval figures in [docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md) were measured on the local ignored Chroma index and the correlated development prompt set; they do not establish production accuracy.

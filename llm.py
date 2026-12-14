@@ -1,6 +1,7 @@
 """Shared LLM helper: ChatOpenAI pointed at OpenCode Zen with 429 retry + optional mock mode."""
 
 import json
+import logging
 import os
 import random
 import re
@@ -15,6 +16,7 @@ ZEN_BASE_URL = "https://opencode.ai/zen/v1"
 DEFAULT_MODEL = "mimo-v2.5-free"
 GO_BASE_URL = "https://opencode.ai/zen/go/v1"
 GO_DEFAULT_MODEL = "mimo-v2.5"
+metrics_logger = logging.getLogger("incident_copilot.metrics")
 
 
 class _MockResponse:
@@ -267,13 +269,27 @@ def invoke_llm(llm, prompt) -> str:
     """Invoke with bounded exponential backoff for transient provider failures."""
     attempts = max(1, min(int(os.getenv("LLM_MAX_ATTEMPTS", "3")), 5))
     base_delay = max(0.0, float(os.getenv("LLM_RETRY_BASE_SECONDS", "1")))
+    started = time.perf_counter()
     for attempt in range(attempts):
         try:
             result = llm.invoke(prompt)
             content = getattr(result, "content", str(result))
+            metrics_logger.info(
+                "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false",
+                "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                (time.perf_counter() - started) * 1000,
+                attempt + 1,
+            )
             return content if isinstance(content, str) else str(content)
         except Exception as exc:
             if not _is_retryable(exc) or attempt == attempts - 1:
+                metrics_logger.warning(
+                    "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s",
+                    "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                    (time.perf_counter() - started) * 1000,
+                    attempt + 1,
+                    type(exc).__name__,
+                )
                 raise
             delay = min(base_delay * (2 ** attempt), 8.0) * random.uniform(0.8, 1.2)
             print(

@@ -68,6 +68,13 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.llm_patch.start()
         self.addCleanup(self.llm_patch.stop)
 
+    def test_graph_builder_forwards_optional_checkpointer(self):
+        checkpointer = object()
+        with patch("graph.build_graph.StateGraph.compile", return_value="compiled") as compile_graph:
+            result = build_graph(checkpointer=checkpointer)
+        self.assertEqual(result, "compiled")
+        compile_graph.assert_called_once_with(checkpointer=checkpointer)
+
     async def _run_graph(self, retrieval_side_effect):
         tool_mock = AsyncMock(side_effect=retrieval_side_effect)
         with patch("graph.nodes._call_mcp_tool", tool_mock):

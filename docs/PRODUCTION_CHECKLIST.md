@@ -10,7 +10,7 @@ This checklist distinguishes repository work from evidence that requires real op
 - [x] Deterministic graph, API, security, and SQLite checkpoint regression tests.
 - [x] Docker image build in CI.
 - [x] Local Docker Compose configuration with persistent SQLite volume and health check.
-- [x] BM25 retrieval benchmark; vector and hybrid metrics are conditional on a usable persisted Chroma collection.
+- [x] BM25, vector, and RRF measured on the available local Chroma set; independent production retrieval validation remains external. Vector dependencies are isolated in `requirements-retrieval.txt`.
 - [x] LoRA data schema and incident-family split validation.
 
 ## Requires real data or external access

@@ -31,7 +31,7 @@ def _route_after_verifier(state: AgentState) -> Literal["planner", "report"]:
     return "report"
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(AgentState)
 
     graph.add_node("planner", planner_node)
@@ -60,4 +60,4 @@ def build_graph():
 
     graph.add_edge("report", END)
 
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

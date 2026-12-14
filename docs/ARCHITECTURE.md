@@ -1,0 +1,47 @@
+# Architecture
+
+## Goal
+
+Incident Copilot investigates a software incident by gathering evidence from three independent source types: application logs, historical GitHub issues, and runbooks. It produces a cited hypothesis and should state when the available evidence is insufficient.
+
+## Execution flow
+
+```mermaid
+flowchart TD
+    A[Incident description] --> B[Planner]
+    B --> C[Logs MCP]
+    B --> D[GitHub Issues MCP]
+    B --> E[Runbooks MCP]
+    C --> F[Aggregator]
+    D --> F
+    E --> F
+    F --> G[Verifier]
+    G -->|Not verified and retry budget remains| B
+    G -->|Verified or retry budget exhausted| H[Report]
+    H --> I[Cited investigation report]
+```
+
+## Components
+
+- **API / CLI:** accept an incident description and invoke the compiled graph.
+- **Planner:** converts the incident into source-specific search queries.
+- **MCP servers:** expose narrowly scoped search tools for logs, issue records, and runbooks.
+- **Aggregator:** provides a synchronization point after the parallel retrieval nodes. The current implementation keeps findings in separate state fields rather than merging them into a new data structure.
+- **Verifier:** checks whether at least two source types contain compatible evidence. If evidence is insufficient, it can refine the search plan within a bounded retry budget.
+- **Report node:** produces a human-readable report with citations and a suggested next step.
+
+## State
+
+The LangGraph state carries the incident description, plan, findings from each source, verification result, verifier reasoning, retry count, and final report. The state is shared across graph nodes; each node returns only the fields it updates.
+
+## Why LangGraph?
+
+A simple sequential chain would make the three retrieval calls one after another and make conditional retry logic less explicit. StateGraph provides explicit state, parallel fan-out/fan-in, conditional routing, and a bounded investigation loop. The current project uses one orchestrated graph with parallel retrieval workers; it should not be described as multiple autonomous agents.
+
+## Retrieval note
+
+The runbook MCP server currently uses keyword retrieval in its stdio process because loading the sentence-transformer model there caused a Windows transport hang. Chroma is populated separately and evaluated directly by `eval_vector.py`. Therefore, the graph's MCP runbook path and the standalone vector evaluation are distinct execution paths.
+
+## Reliability boundaries
+
+The verifier's two-source rule is a heuristic evidence gate, not proof that a root cause is correct. A production system would also need calibrated evaluation, authorization, prompt-injection defenses, timeouts, observability, and human approval for consequential actions.

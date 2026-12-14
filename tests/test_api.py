@@ -1,0 +1,101 @@
+"""API security, timeout, and observability regression tests."""
+
+import asyncio
+import json
+import os
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+import api
+
+
+class ApiHardeningTests(unittest.TestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"INCIDENT_COPILOT_API_KEY": "test-secret", "INVESTIGATION_TIMEOUT_SECONDS": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.client = TestClient(api.app)
+
+    def test_health_is_public_and_returns_request_id(self):
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        self.assertTrue(response.headers.get("X-Request-ID"))
+
+    def test_investigate_rejects_missing_api_key(self):
+        response = self.client.post("/investigate", json={"incident": "gateway timeout"})
+        self.assertEqual(response.status_code, 401)
+
+    def test_investigate_rejects_wrong_api_key(self):
+        response = self.client.post(
+            "/investigate",
+            json={"incident": "gateway timeout"},
+            headers={"X-API-Key": "wrong-secret"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_investigate_fails_closed_when_server_key_is_not_configured(self):
+        with patch.dict(os.environ, {"INCIDENT_COPILOT_API_KEY": ""}):
+            response = self.client.post(
+                "/investigate",
+                json={"incident": "gateway timeout"},
+                headers={"X-API-Key": "test-secret"},
+            )
+        self.assertEqual(response.status_code, 503)
+
+    def test_investigate_rejects_invalid_incident_after_authentication(self):
+        response = self.client.post(
+            "/investigate",
+            json={"incident": "   "},
+            headers={"X-API-Key": "test-secret"},
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_investigation_timeout_returns_504(self):
+        class SlowGraph:
+            async def ainvoke(self, _initial):
+                await asyncio.sleep(0.05)
+                return {"final_report": "too late"}
+
+        with patch.object(api, "build_graph", return_value=SlowGraph()), patch.dict(
+            os.environ, {"INVESTIGATION_TIMEOUT_SECONDS": "0.001"}
+        ):
+            response = self.client.post(
+                "/investigate",
+                json={"incident": "gateway timeout"},
+                headers={"X-API-Key": "test-secret"},
+            )
+        self.assertEqual(response.status_code, 504)
+
+    def test_successful_investigation_returns_sources(self):
+        class FakeGraph:
+            async def ainvoke(self, _initial):
+                return {
+                    "final_report": "Cause supported [issue: #42].",
+                    "log_findings": "[log: payments.log:12]",
+                    "issue_findings": "[issue: #42]",
+                    "doc_findings": "[runbook: gateway.md#timeouts]",
+                }
+
+        with patch.object(api, "build_graph", return_value=FakeGraph()):
+            response = self.client.post(
+                "/investigate",
+                json={"incident": "gateway timeout"},
+                headers={"X-API-Key": "test-secret"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()["sources"],
+            ["[issue: #42]", "[log: payments.log:12]", "[runbook: gateway.md#timeouts]"],
+        )
+
+    def test_timeout_setting_must_be_positive(self):
+        with patch.dict(os.environ, {"INVESTIGATION_TIMEOUT_SECONDS": "0"}):
+            with self.assertRaises(RuntimeError):
+                api._request_timeout_seconds()
+
+
+if __name__ == "__main__":
+    unittest.main()

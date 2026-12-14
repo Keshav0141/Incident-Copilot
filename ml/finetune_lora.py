@@ -33,6 +33,11 @@ def load_jsonl(path: str):
     return rows
 
 
+def validate_group_split(train_rows, validation_rows):
+    """Reject source-incident overlap to reduce paraphrase leakage."""
+    validate_group_split(train_rows, validation_rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", required=True)

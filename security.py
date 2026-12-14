@@ -13,6 +13,11 @@ _BEARER_RE = re.compile(r"(?i)(\bBearer\s+)[A-Za-z0-9._~+/=-]+")
 _API_KEY_RE = re.compile(
     r"(?i)\b(api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?[^\s,'\"]+"
 )
+_SOURCE_CITATIONS = {
+    "logs": re.compile(r"\[log:[^\]]+\]", re.IGNORECASE),
+    "issues": re.compile(r"\[issue:\s*#?[^\]]+\]", re.IGNORECASE),
+    "runbooks": re.compile(r"\[runbook:[^\]]+\]", re.IGNORECASE),
+}
 
 
 def validate_incident(value: str) -> str:
@@ -41,3 +46,19 @@ def format_untrusted_evidence(source: str, content: str) -> str:
         {"source": str(source), "content": str(content)},
         ensure_ascii=False,
     )
+
+
+def corroborating_source_types(
+    log_findings: str, issue_findings: str, doc_findings: str
+) -> list[str]:
+    """Return source types with explicit provenance citations."""
+    findings = {
+        "logs": str(log_findings or ""),
+        "issues": str(issue_findings or ""),
+        "runbooks": str(doc_findings or ""),
+    }
+    return [
+        source
+        for source, pattern in _SOURCE_CITATIONS.items()
+        if pattern.search(findings[source])
+    ]

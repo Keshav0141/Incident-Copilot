@@ -1,10 +1,11 @@
-"""Shared LLM helper with provider timeouts, bounded retries, and mock mode."""
+"""Shared LLM helper: ChatOpenAI pointed at OpenCode Zen with 429 retry + optional mock mode."""
 
 import json
 import os
 import random
 import re
 import time
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -22,84 +23,129 @@ class _MockResponse:
 
 
 class _MockLLM:
-    """Deterministic mock LLM keyed off prompt content."""
+    """Deterministic mock LLM keyed off prompt content.
+
+    Used when LLM_MODE=mock or when Zen free tier is rate-limited,
+    so the pipeline and eval are demoable without network calls.
+    """
 
     def invoke(self, messages):
+        # Normalize to a single prompt string
         if isinstance(messages, list):
             parts = []
-            for message in messages:
-                if hasattr(message, "content"):
-                    parts.append(str(message.content))
-                elif isinstance(message, dict) and "content" in message:
-                    parts.append(str(message["content"]))
+            for m in messages:
+                if hasattr(m, "content"):
+                    parts.append(str(m.content))
+                elif isinstance(m, dict) and "content" in m:
+                    parts.append(str(m["content"]))
                 else:
-                    parts.append(str(message))
+                    parts.append(str(m))
             prompt = "\n".join(parts)
         else:
             prompt = str(messages)
         lower = prompt.lower()
 
+        # Planner — must check before verifier/report since planner prompt also contains incident text
         if "you are the planner" in lower:
             incident = _extract_incident(prompt)
+            # Derive sub-queries from incident keywords
+            # Use the raw incident as query base for good retrieval hit-rate
             raw = incident.strip()[:160] if incident else "timeout connection refused OOM NullPointer"
+            # Build concise keyword queries biased to each source's vocabulary
+            logs_q = _keywords_for_source(raw, "logs")
+            github_q = _keywords_for_source(raw, "github")
+            docs_q = _keywords_for_source(raw, "docs")
+            plan_text = "Search logs for error signatures, GitHub for past incidents with similar patterns, and runbooks for remediation guidance."
             payload = {
-                "logs": _keywords_for_source(raw, "logs"),
-                "github": _keywords_for_source(raw, "github"),
-                "docs": _keywords_for_source(raw, "docs"),
-                "plan": "Search logs for error signatures, GitHub for past incidents, and runbooks for remediation.",
+                "logs": logs_q,
+                "github": github_q,
+                "docs": docs_q,
+                "plan": plan_text,
             }
             return _MockResponse(json.dumps(payload))
 
+        # Report — precise phrase to avoid catching verifier prompts that also contain "root cause"
         if "you are the final report writer" in lower:
             log_cites = re.findall(r"\[log:\s*([^\]]+)\]", prompt)
             issue_cites = re.findall(r"\[issue:\s*#?(\d+)\]", prompt)
             rb_cites = re.findall(r"\[runbook:\s*([^\]]+)\]", prompt)
+            if not log_cites:
+                for tok in re.findall(r"service-[\w-]+\.log:\d+", prompt):
+                    log_cites.append(tok)
+            if not issue_cites:
+                for tok in re.findall(r"#(\d{2})\b", prompt):
+                    issue_cites.append(tok)
+            if not rb_cites:
+                for tok in re.findall(r"([\w-]+\.md(?:#[\w-]+)?)", prompt):
+                    rb_cites.append(tok)
+
             log_part = f"[log: {log_cites[0]}]" if log_cites else "[log: service-payments.log:142]"
             issue_part = f"[issue: #{issue_cites[0]}]" if issue_cites else "[issue: #42]"
             rb_part = f"[runbook: {rb_cites[0]}]" if rb_cites else "[runbook: db-timeout.md#retry-policy]"
+
             cause = _infer_cause(prompt)
             report = (
-                f"## Root Cause Summary\n{cause}\n\n## Evidence\n"
-                f"- Log evidence {log_part}.\n- Past incident {issue_part}.\n"
-                f"- Runbook guidance {rb_part}.\n\n## Suggested Fix\n"
-                "Apply the remediation from the cited runbook and past issue. "
-                "Verify with health checks and monitor for recurrence.\n\n"
+                f"## Root Cause Summary\n{cause}\n\n"
+                f"## Evidence\n"
+                f"- Log evidence shows the error signature in production logs {log_part}.\n"
+                f"- Past incident {issue_part} describes the same failure mode and its resolution.\n"
+                f"- Runbook guidance {rb_part} documents the recommended fix.\n\n"
+                f"## Suggested Fix\n"
+                f"Apply the remediation from the cited runbook and past issue: tune connection pools / add retry with backoff, "
+                f"or add null guards / increase heap as appropriate. Verify with health checks and monitor for recurrence.\n\n"
                 f"## Sources\n- {log_part}\n- {issue_part}\n- {rb_part}\n"
             )
             return _MockResponse(report)
 
+        # Verifier — precise
         if "you are the verifier" in lower:
-            has_log = "[log:" in prompt or ("service-" in lower and ".log" in lower)
-            has_issue = "[issue:" in prompt or "#41" in prompt or "#42" in prompt
-            has_runbook = "[runbook:" in prompt or (".md" in lower and "runbook" in lower)
-            evidence_markers = sum((has_log, has_issue, has_runbook))
-            no_findings = sum(prompt.lower().count(term) for term in ("no log", "no issue", "no runbook"))
+            has_log = ("[log:" in prompt) or ("service-" in lower and ".log" in lower)
+            has_issue = ("[issue:" in prompt) or ("#41" in prompt or "#42" in prompt)
+            has_runbook = ("[runbook:" in prompt) or (".md" in lower and "runbook" in lower)
+            evidence_markers = sum([has_log, has_issue, has_runbook])
+            no_findings = prompt.lower().count("no log") + prompt.lower().count("no issue") + prompt.lower().count("no runbook")
             if evidence_markers >= 2 and no_findings < 2:
-                return _MockResponse(json.dumps({
-                    "verified": True,
-                    "reasoning": "Evidence is corroborated across at least 2 source types.",
-                }))
-            return _MockResponse(json.dumps({
-                "verified": False,
-                "reasoning": "Evidence needs corroboration from another source type.",
-                "missing_angle": "Try connection timeout, heap space, or NullPointer terms.",
-            }))
+                return _MockResponse(
+                    json.dumps(
+                        {
+                            "verified": True,
+                            "reasoning": "Evidence is corroborated across at least 2 independent sources (logs + issues/runbooks) with matching error signatures.",
+                        }
+                    )
+                )
+            else:
+                return _MockResponse(
+                    json.dumps(
+                        {
+                            "verified": False,
+                            "reasoning": "Only one source type has matching evidence; need additional corroboration from a second independent source.",
+                            "missing_angle": "Try alternative query terms (e.g. timeout -> connection timeout, OOM -> heap space, NPE -> NullPointer) and broaden runbook search.",
+                        }
+                    )
+                )
 
+        # Fallback
         return _MockResponse("mock response for unmatched prompt")
 
 
 def _extract_incident(prompt: str) -> str:
-    for marker in ("Incident:", "incident_description:", "incident description:", "INCIDENT:"):
+    """Try to pull the incident description out of the prompt."""
+    # Look for common markers
+    for marker in ["Incident:", "incident_description:", "incident description:", "INCIDENT:"]:
         if marker.lower() in prompt.lower():
-            index = prompt.lower().find(marker.lower())
-            snippet = prompt[index + len(marker): index + len(marker) + 800]
+            # find the actual marker case-insensitively
+            idx = prompt.lower().find(marker.lower())
+            snippet = prompt[idx + len(marker) : idx + len(marker) + 800]
+            # cut at next section header like \n\n or "Plan" or "Output"
             snippet = re.split(r"\n\s*\n|Output JSON|Return JSON|Respond with", snippet, flags=re.I)[0]
             return snippet.strip().strip('"').strip("'")
     return prompt[:300]
 
 
 def _keywords_for_source(raw: str, source: str) -> str:
+    """Bias the query to each source's vocabulary without losing recall."""
     raw_low = raw.lower()
+    # Common keyword expansion
     expansions = {
         "timeout": "timeout connection timed out",
         "oom": "OutOfMemory heap space GC overhead",
@@ -114,72 +160,98 @@ def _keywords_for_source(raw: str, source: str) -> str:
         "postgres": "postgres connection pool HikariPool",
         "redis": "redis connection refused Sentinel session",
     }
-    extra = [value for key, value in expansions.items() if key in raw_low]
-    return f"{raw[:80]} {' '.join(extra[:2])}".strip() if extra else raw[:80]
+    # Pick expansions that match raw
+    extra = []
+    for k, v in expansions.items():
+        if k in raw_low:
+            extra.append(v)
+    base = raw[:80]
+    if extra:
+        return f"{base} {' '.join(extra[:2])}".strip()
+    return base
 
 
 def _infer_cause(prompt: str) -> str:
-    lower = prompt.lower()
-    if "nullpointer" in lower or "null pointer" in lower or "npe" in lower:
-        return "Root cause appears to be a NullPointerException from a missing null guard."
-    if "outofmemory" in lower or "out of memory" in lower or "heap" in lower or "oom" in lower:
-        return "Root cause appears to be memory pressure / OutOfMemoryError."
-    if "connection refused" in lower:
-        return "Root cause appears to be a connection refusal to a downstream dependency."
-    if "deadlock" in lower:
-        return "Root cause appears to be a database deadlock from concurrent updates."
-    if "timeout" in lower:
-        return "Root cause appears to be a downstream timeout leading to cascading failures."
-    return "Root cause is corroborated by matching signatures across the cited evidence."
+    p = prompt.lower()
+    # Check most specific signals first; timeout is generic and appears in many evidence blobs
+    if "nullpointer" in p or "null pointer" in p or "npe" in p:
+        return "Root cause appears to be a NullPointerException from a missing null guard on a nullable field (e.g. invoice, priceRule, token)."
+    if "outofmemory" in p or "out of memory" in p or "heap" in p or "oom" in p:
+        return "Root cause appears to be memory pressure / OutOfMemoryError due to undersized heap, unbounded batch, or thread leak."
+    if "connection refused" in p:
+        return "Root cause appears to be a connection refusal to a downstream dependency (postgres/redis/service), likely due to pool exhaustion, DNS, or the target being down."
+    if "deadlock" in p:
+        return "Root cause appears to be a database deadlock from inconsistent lock ordering under concurrent updates."
+    if "timeout" in p:
+        return "Root cause appears to be a downstream timeout (database or external gateway) leading to connection pool exhaustion and cascading failures."
+    return "Root cause is corroborated by matching signatures across logs, past issues, and runbook guidance (see evidence)."
 
 
 _MOCK_INSTANCE = _MockLLM()
 
 
+def get_llm():
+    """Return ChatOpenAI pointed at the configured provider, or mock.
+
+    Priority: LLM_MODE=mock > LLM_PROVIDER (go|zen, default zen).
+    """
+    if os.getenv("LLM_MODE", "").lower() == "mock":
+        return _MOCK_INSTANCE
+
+    provider = os.getenv("LLM_PROVIDER", "zen").lower()
+
+    if provider == "go":
+        api_key = os.getenv("OPENCODE_GO_API_KEY", "")
+        if not api_key:
+            print("Warning: OPENCODE_GO_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock or set the key.")
+            return _MOCK_INSTANCE
+        base_url = os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL)
+        model = os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL
+        try:
+            from langchain_openai import ChatOpenAI
+        except ImportError as exc:
+            raise SystemExit(f"langchain-openai not installed: {exc}") from exc
+        return ChatOpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            model=model,
+            temperature=0,
+            timeout=_provider_timeout(),
+            max_retries=0,
+        )
+
+    # default: zen
+    api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
+    if not api_key:
+        print("Warning: OPENCODE_ZEN_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock explicitly to silence this.")
+        return _MOCK_INSTANCE
+
+    model = os.getenv("ZEN_MODEL_ID", DEFAULT_MODEL)
+    try:
+        from langchain_openai import ChatOpenAI
+    except ImportError as exc:
+        raise SystemExit(f"langchain-openai not installed: {exc}") from exc
+
+    return ChatOpenAI(
+        base_url=ZEN_BASE_URL,
+        api_key=api_key,
+        model=model,
+        temperature=0,
+        timeout=_provider_timeout(),
+        max_retries=0,  # retries are handled in invoke_llm
+    )
+
+
 def _provider_timeout() -> float:
+    """Per-request timeout passed to the provider's HTTP client."""
     value = float(os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "30"))
     if value <= 0:
         raise ValueError("LLM_REQUEST_TIMEOUT_SECONDS must be positive.")
     return value
 
 
-def _make_chat_model(base_url: str, api_key: str, model: str):
-    from langchain_openai import ChatOpenAI
-    return ChatOpenAI(
-        base_url=base_url,
-        api_key=api_key,
-        model=model,
-        temperature=0,
-        timeout=_provider_timeout(),
-        max_retries=0,
-    )
-
-
-def get_llm():
-    """Return the configured provider client or the deterministic mock."""
-    if os.getenv("LLM_MODE", "").lower() == "mock":
-        return _MOCK_INSTANCE
-
-    provider = os.getenv("LLM_PROVIDER", "zen").lower()
-    if provider == "go":
-        api_key = os.getenv("OPENCODE_GO_API_KEY", "")
-        if not api_key:
-            print("Warning: OPENCODE_GO_API_KEY not set; using mock LLM.")
-            return _MOCK_INSTANCE
-        return _make_chat_model(
-            os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL),
-            api_key,
-            os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL,
-        )
-
-    api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
-    if not api_key:
-        print("Warning: OPENCODE_ZEN_API_KEY not set; using mock LLM.")
-        return _MOCK_INSTANCE
-    return _make_chat_model(ZEN_BASE_URL, api_key, os.getenv("ZEN_MODEL_ID", DEFAULT_MODEL))
-
-
 def _is_retryable(exc: Exception) -> bool:
+    """Retry only rate limits and transient upstream/network failures."""
     status = getattr(exc, "status_code", None)
     if status is not None and (status == 429 or 500 <= int(status) <= 599):
         return True

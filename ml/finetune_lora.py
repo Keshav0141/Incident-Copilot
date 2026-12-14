@@ -35,7 +35,11 @@ def load_jsonl(path: str):
 
 def validate_group_split(train_rows, validation_rows):
     """Reject source-incident overlap to reduce paraphrase leakage."""
-    validate_group_split(train_rows, validation_rows)
+    train_groups = {row["group"] for row in train_rows}
+    validation_groups = {row["group"] for row in validation_rows}
+    overlap = sorted(train_groups & validation_groups)
+    if overlap:
+        raise ValueError("Train/validation group leakage detected: " + ", ".join(overlap[:10]))
 
 
 def main():
@@ -50,11 +54,7 @@ def main():
 
     train_rows = load_jsonl(args.train)
     validation_rows = load_jsonl(args.validation)
-    train_groups = {row["group"] for row in train_rows}
-    validation_groups = {row["group"] for row in validation_rows}
-    overlap = sorted(train_groups & validation_groups)
-    if overlap:
-        raise ValueError("Train/validation group leakage detected: " + ", ".join(overlap[:10]))
+    validate_group_split(train_rows, validation_rows)
     labels = sorted({row["label"] for row in train_rows})
     label2id = {label: index for index, label in enumerate(labels)}
     unknown = sorted({row["label"] for row in validation_rows} - set(labels))

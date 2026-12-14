@@ -30,12 +30,14 @@ def _norm(value: str) -> str:
     return value.lower()
 
 
-def _expected_source_in_citation(expected: str, citation: str) -> bool:
+def _expected_source_in_citation(expected: str, kind: str, value: str) -> bool:
     expected = expected.lower().strip()
-    citation = citation.lower().strip()
+    value = value.lower().strip()
     if expected.startswith("#"):
-        return expected[1:] in citation.lstrip("# ")
-    return expected in citation
+        return kind.lower() == "issue" and re.search(
+            rf"#?{re.escape(expected[1:])}\\b", value
+        ) is not None
+    return expected in value
 
 
 def _root_cause_match(report: str, label: dict | None) -> bool | None:
@@ -50,16 +52,16 @@ def _score_case(expected_sources: list[str], findings: str, report: str, label: 
     retrieved_any = bool(retrieved)
     retrieved_all = len(retrieved) == len(expected_sources)
 
-    citations = [f"{kind}: {value.strip()}" for kind, value in CITATION_RE.findall(report)]
+    citations = [(kind, value.strip()) for kind, value in CITATION_RE.findall(report)]
     correct_citations = [
-        citation
-        for citation in citations
-        if any(_expected_source_in_citation(source, citation) for source in expected_sources)
+        (kind, value)
+        for kind, value in citations
+        if any(_expected_source_in_citation(source, kind, value) for source in expected_sources)
     ]
     expected_cited = [
         source
         for source in expected_sources
-        if any(_expected_source_in_citation(source, citation) for citation in citations)
+        if any(_expected_source_in_citation(source, kind, value) for kind, value in citations)
     ]
 
     citation_precision = len(correct_citations) / len(citations) if citations else 0.0

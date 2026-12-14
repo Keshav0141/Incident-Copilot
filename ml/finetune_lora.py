@@ -1,7 +1,7 @@
 """Train a LoRA adapter for incident-category classification.
 
 This optional experiment is separate from online incident inference. It expects
-human-labelled JSONL files with fields: {"text": "...", "label": "..."}.
+human-labelled JSONL files with fields: {"text": "...", "label": "...", "group": "..."}.
 
 Example:
   python ml/finetune_lora.py --train data/train.jsonl --validation data/validation.jsonl

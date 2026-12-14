@@ -8,7 +8,7 @@ Run on 2026-12-14 using the local persisted Chroma `runbooks` collection, the ch
 | Chroma vector | 70.59% | 94.12% | 94.12% | 0.8235 | 0.8543 | 0.8543 | 334.477 ms | 0/17 |
 | BM25 + vector RRF | 64.71% | 88.24% | 94.12% | 0.7696 | 0.7878 | 0.8131 | 337.207 ms | 0/17 |
 
-RRF did not improve Recall@3, MRR, or nDCG over BM25 in this run. Its Recall@5 matched vector retrieval. BM25 ranked the expected file above vector for IDs 2, 5, and 16. Vector ranked above BM25 for IDs 15 and 17. At ID 15 BM25 missed the expected file within the five-result list while vector ranked it first; at ID 17 vector improved the expected file from rank 3 to rank 2. RRF moved several BM25 rank-1 results to rank 2 and put ID 15 at rank 4.
+RRF did not improve Recall@3, MRR, or nDCG over BM25 in this run. Its Recall@5 matched vector retrieval. BM25 ranked the expected file above vector for IDs 2, 5, and 16. Vector ranked above BM25 for IDs 15 and 17. At ID 15 BM25 missed the expected file within the five-result list while vector ranked it first; at ID 17 vector improved the expected file from rank 3 to rank 2. RRF moved several BM25 rank-1 results to rank 2 and put ID 15 at rank 4. The MCP runbook path therefore defaults to direct vector ranking when available; set `RUNBOOK_RETRIEVAL_MODE=hybrid` to opt into RRF.
 
 ## Initialization and latency
 

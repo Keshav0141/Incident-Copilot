@@ -4,7 +4,7 @@
 
 - **Live provider evaluation:** replace the expired OpenCode Zen key in the provider console and update the local/deployment secret. Five synthetic calls were attempted and returned 401 `api_key_expired`; no real-model inference or quality score exists. Do not try the other configured provider key without confirming its quota/billing terms.
 - **Cloud deployment:** connect an authorized Render (or other host) account, provide provider and API secrets, and approve any paid plan before creating the service. No cloud endpoint exists yet.
-- **Dependency remediation:** `pip-audit` found affected optional `chromadb 1.5.9` and `orjson 3.13.0` versions in `requirements.txt`; the API-only requirements had no known findings. Chroma's affected server endpoints are not used by this app's embedded `PersistentClient`, but do not run/expose the Chroma server. No fixed versions were reported by the audit; re-scan and update/replace these optional dependencies when fixed releases are available.
+- **Dependency remediation:** `pip-audit` found affected optional `chromadb 1.5.9` and `orjson 3.13.0` versions in `requirements-retrieval.txt`; the default/API-only requirements had no known findings. Chroma's affected server endpoints are not used by this app's embedded `PersistentClient`, but do not run/expose the Chroma server. No fixed versions were reported by the audit; re-scan and update/replace these optional dependencies when fixed releases are available.
 
 ## Blocked on real labelled data
 

@@ -19,11 +19,11 @@ from security import validate_incident
 
 load_dotenv()
 
-from graph.build_graph import build_graph
+from memory import run_investigation, validate_session_id
 
 logger = logging.getLogger("incident_copilot.api")
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
-app = FastAPI(title="Incident Copilot", version="0.2.0")
+app = FastAPI(title="Incident Copilot", version="0.3.0")
 
 
 class JsonLogFormatter(logging.Formatter):
@@ -54,15 +54,17 @@ logger.propagate = False
 
 class InvestigateRequest(BaseModel):
     incident: str
+    session_id: str | None = None
 
 
 class InvestigateResponse(BaseModel):
     report: str
     sources: List[str]
+    session_id: str
 
 
 def _extract_sources(report: str, findings_text: str = "") -> List[str]:
-    citations = re.findall(r"\[(?:log|issue|runbook):[^\]]+\]", report + "\n" + findings_text)
+    citations = re.findall(r"\\[(?:log|issue|runbook):[^\\]]+\\]", report + "\\n" + findings_text)
     seen: set[str] = set()
     unique: List[str] = []
     for citation in citations:
@@ -129,10 +131,10 @@ def health():
 async def investigate(req: InvestigateRequest, _scope: str = Depends(require_investigate_access)):
     try:
         incident = validate_incident(req.incident)
+        session_id = validate_session_id(req.session_id) if req.session_id else str(uuid.uuid4())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    graph = build_graph()
     initial: dict = {
         "incident_description": incident,
         "retry_count": 0,
@@ -142,7 +144,10 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
     timeout_seconds = _request_timeout_seconds()
     started = time.perf_counter()
     try:
-        result = await asyncio.wait_for(graph.ainvoke(initial), timeout=timeout_seconds)
+        result = await asyncio.wait_for(
+            run_investigation(initial, session_id=session_id),
+            timeout=timeout_seconds,
+        )
     except asyncio.TimeoutError as exc:
         logger.warning(
             "investigation_timeout",
@@ -153,9 +158,12 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
             status_code=504,
             detail="Investigation exceeded the configured time limit.",
         ) from exc
+    except RuntimeError as exc:
+        logger.exception("investigation_configuration_error")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     report = result.get("final_report", "")
-    findings_blob = "\n".join(
+    findings_blob = "\\n".join(
         result.get(key, "") for key in ("log_findings", "issue_findings", "doc_findings")
     )
     sources = _extract_sources(report, findings_blob)
@@ -164,7 +172,7 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
         extra={"event": "investigation_complete",
                "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
     )
-    return InvestigateResponse(report=report, sources=sources)
+    return InvestigateResponse(report=report, sources=sources, session_id=session_id)
 
 
 if __name__ == "__main__":

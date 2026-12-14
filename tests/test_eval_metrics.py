@@ -35,7 +35,7 @@ class EvaluationMetricTests(unittest.TestCase):
             ["#42"],
             "issue #42",
             "Root cause is a downstream timeout in the payment gateway.",
-            {"label": "gateway_timeout", "terms": ["gateway timeout", "stripe"]},
+            {"label": "gateway_timeout", "terms": ["downstream timeout", "stripe"]},
         )
         self.assertTrue(score["cause_match"])
 

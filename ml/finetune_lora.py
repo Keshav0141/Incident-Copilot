@@ -25,7 +25,9 @@ def load_jsonl(path: str):
                 raise ValueError(f"{path}:{line_number}: text must be non-empty")
             if not isinstance(row.get("label"), str) or not row["label"].strip():
                 raise ValueError(f"{path}:{line_number}: label must be non-empty")
-            rows.append({"text": row["text"].strip(), "label": row["label"].strip()})
+            if not isinstance(row.get("group"), str) or not row["group"].strip():
+                raise ValueError(f"{path}:{line_number}: group must identify the source incident/root-cause family")
+            rows.append({"text": row["text"].strip(), "label": row["label"].strip(), "group": row["group"].strip()})
     if not rows:
         raise ValueError(f"{path} contains no labelled examples")
     return rows
@@ -43,6 +45,11 @@ def main():
 
     train_rows = load_jsonl(args.train)
     validation_rows = load_jsonl(args.validation)
+    train_groups = {row["group"] for row in train_rows}
+    validation_groups = {row["group"] for row in validation_rows}
+    overlap = sorted(train_groups & validation_groups)
+    if overlap:
+        raise ValueError("Train/validation group leakage detected: " + ", ".join(overlap[:10]))
     labels = sorted({row["label"] for row in train_rows})
     label2id = {label: index for index, label in enumerate(labels)}
     unknown = sorted({row["label"] for row in validation_rows} - set(labels))

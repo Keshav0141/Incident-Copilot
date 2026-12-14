@@ -300,12 +300,15 @@ MIT
 
 ## Input validation and security helpers
 
-The API validates incident descriptions at its boundary: whitespace-only inputs are rejected and descriptions are limited to 4,000 characters. The dependency-free helpers in `security.py` also provide basic credential-pattern redaction and JSON serialization for explicitly untrusted evidence. These are defense-in-depth utilities, not a complete security system.
+The API validates incident descriptions at its boundary: whitespace-only inputs are rejected and descriptions are limited to 4,000 characters. The verifier also fails closed unless at least two source types contain explicit provenance citations; this is a minimum evidence gate, not proof that the sources agree or that the inferred cause is correct. Retrieved evidence is serialized as data and accompanied by explicit untrusted-content instructions in verifier/report prompts. This reduces instruction confusion but is not a complete prompt-injection defense. The dependency-free helpers in `security.py` also provide basic credential-pattern redaction and JSON serialization for explicitly untrusted evidence. These are defense-in-depth utilities, not a complete security system.
 
-Run the helper tests with:
+Run the dependency-free checks locally with:
 
 ```bash
+python -m compileall -q .
 python -m unittest discover -s tests -v
 ```
+
+The GitHub Actions workflow runs these checks on pushes to `master` and `reliability-hardening`, and on pull requests targeting `master`. It intentionally avoids installing the full ML stack because the current unit suite tests dependency-free safeguards.
 
 **Security status:** This is a personal prototype using synthetic data. Authentication, authorization, tool-level least privilege, network egress controls, production secret management, and human approval for consequential actions remain deployment requirements, not implemented claims.

@@ -44,4 +44,4 @@ The runbook MCP server currently uses keyword retrieval in its stdio process bec
 
 ## Reliability boundaries
 
-The verifier's two-source rule is a heuristic evidence gate, not proof that a root cause is correct. A production system would also need calibrated evaluation, authorization, prompt-injection defenses, timeouts, observability, and human approval for consequential actions.
+The verifier first requires explicit citations from at least two source types, then asks the LLM to assess whether their contents corroborate one another. If the minimum citation gate fails, the graph retries within its budget and the report node returns an insufficient-evidence response without asking the LLM to invent a cause. Citations do not prove source independence or factual correctness. A production system would also need calibrated evaluation, authorization, prompt-injection defenses, timeouts, observability, and human approval for consequential actions.

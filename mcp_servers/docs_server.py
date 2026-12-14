@@ -121,8 +121,13 @@ def _hybrid_search(query: str, k: int) -> str:
     lexical = bm25_rank(query, chunks)
     vector = _vector_search(query, max(k * 4, 12))
     if vector:
-        ranked = hybrid_rank(query, chunks, vector_ranked=vector, limit=k)
-        mode = "BM25 + Chroma vector (RRF fusion)"
+        retrieval_mode = os.getenv("RUNBOOK_RETRIEVAL_MODE", "vector").lower()
+        if retrieval_mode == "hybrid":
+            ranked = hybrid_rank(query, chunks, vector_ranked=vector, limit=k)
+            mode = "BM25 + Chroma vector (RRF fusion)"
+        else:
+            ranked = vector[:k]
+            mode = "Chroma vector"
     else:
         ranked = lexical[:k]
         mode = "BM25 (vector index unavailable)"

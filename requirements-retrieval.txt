@@ -1,0 +1,6 @@
+# Optional local vector benchmark/retrieval environment.
+# Audit this file before use; current package indexes report unresolved
+# advisories for the latest available Chroma/orjson dependency versions.
+-r requirements.txt
+chromadb>=0.5.0
+sentence-transformers>=3.0.0

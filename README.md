@@ -10,7 +10,7 @@ Given an incident description, the system plans sub-queries, searches logs / moc
 - LangGraph `StateGraph` — conditional edges, parallel fan-out, retry loop
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
-- BM25 + optional Chroma dense retrieval fused with reciprocal-rank fusion in the runbook MCP server; BM25 remains the fallback when the vector index is unavailable
+- BM25 + optional Chroma dense retrieval fused with reciprocal-rank fusion in the runbook MCP server; BM25 remains the fallback when the vector index is unavailable. Install `requirements-retrieval.txt` only for local vector benchmarking after reviewing its dependency audit.
 - LLM: OpenCode Zen free-tier via `ChatOpenAI`, with optional OpenCode Go and mock mode
 - FastAPI + CLI, `python-dotenv`
 
@@ -125,8 +125,11 @@ This uses deterministic fake evidence and a mock model, and writes `examples/dem
 | `INVESTIGATION_TIMEOUT_SECONDS` | Overall API graph timeout. |
 | `INCIDENT_MEMORY_DB` | SQLite checkpoint database path; mount persistent storage for containers. |
 | `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS` | Runbook vector/hybrid timeout before BM25 fallback. |
+| `RUNBOOK_RETRIEVAL_MODE` | `vector` (default when Chroma is available) or `hybrid` for explicit RRF fusion; BM25 remains the fallback. |
 
 `EMBEDDING_PROVIDER` in older `.env` files is currently unused; the local Chroma integration selects its sentence-transformer model in code.
+
+The default `requirements.txt` is the API/test dependency set. The optional `requirements-retrieval.txt` adds Chroma and sentence-transformers for local vector work. It is intentionally separate because the current package index has unresolved security advisories for the latest available Chroma/orjson versions.
 
 ## Security and operational limitations
 

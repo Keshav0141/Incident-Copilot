@@ -1,6 +1,6 @@
 # Incident Copilot
 
-Multi-agent DevOps root-cause investigation tool built with **LangGraph + MCP + LangChain + RAG**.
+Graph-orchestrated DevOps root-cause investigation prototype built with **LangGraph + MCP + LangChain + retrieval**.
 
 Given an incident description, the system plans sub-queries, searches logs / mock GitHub issues / runbook docs in parallel via MCP tools, verifies corroboration across ≥2 independent sources, and produces a cited root-cause report. If evidence is insufficient it says so rather than hallucinating.
 
@@ -289,3 +289,23 @@ Paraphrased misses (IDs 15, 17) are consistent across mock and live — same sem
 ## License
 
 MIT
+
+
+## Engineering documentation
+
+- [Architecture](docs/ARCHITECTURE.md) — graph flow, state, MCP boundaries, and design choices.
+- [Evaluation](docs/EVALUATION.md) — reported mock, vector, and live-subset results with metric definitions and limitations.
+- [Failure analysis](docs/FAILURE_ANALYSIS.md) — observed failures, mitigations, trade-offs, and next experiments.
+- [Security](SECURITY.md) — threat model, prompt-injection considerations, and production-hardening checklist.
+
+## Input validation and security helpers
+
+The API validates incident descriptions at its boundary: whitespace-only inputs are rejected and descriptions are limited to 4,000 characters. The dependency-free helpers in `security.py` also provide basic credential-pattern redaction and JSON serialization for explicitly untrusted evidence. These are defense-in-depth utilities, not a complete security system.
+
+Run the helper tests with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+**Security status:** This is a personal prototype using synthetic data. Authentication, authorization, tool-level least privilege, network egress controls, production secret management, and human approval for consequential actions remain deployment requirements, not implemented claims.

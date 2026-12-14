@@ -6,6 +6,9 @@ from typing import List
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from pydantic import BaseModel
+from fastapi import HTTPException
+
+from security import validate_incident
 
 load_dotenv()
 
@@ -41,9 +44,14 @@ def health():
 
 @app.post("/investigate", response_model=InvestigateResponse)
 async def investigate(req: InvestigateRequest):
+    try:
+        incident = validate_incident(req.incident)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     graph = build_graph()
     initial: dict = {
-        "incident_description": req.incident,
+        "incident_description": incident,
         "retry_count": 0,
         "verified": False,
         "verifier_reasoning": "",

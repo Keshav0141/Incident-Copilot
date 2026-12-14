@@ -90,3 +90,10 @@ python -m unittest discover -s tests -v
 - JSON serialization and prompt instructions reduce prompt-injection risk but do not eliminate it.
 - Citation presence is not proof of independent sources or factual correctness.
 - Use TLS, secret management, provider-side limits, and human review before production deployment.
+
+
+## Persistent sessions, PEFT experiment, and deployment
+
+- Optional `session_id` values enable thread-scoped LangGraph checkpointing in SQLite. The API returns a session ID that can be reused for the same investigation thread. Configure `INCIDENT_MEMORY_DB`; persistent container storage is required.
+- The optional LoRA experiment lives in `ml/finetune_lora.py`. Install `requirements-peft.txt` separately and supply human-labelled JSONL train/validation files. No adapter training result is claimed; see [docs/CONTEXT_PEFT_DEPLOYMENT.md](docs/CONTEXT_PEFT_DEPLOYMENT.md).
+- `Dockerfile` builds the API image. `render.yaml` is a Render deployment blueprint with persistent storage. This repository contains deployment configuration, not a currently running public deployment.

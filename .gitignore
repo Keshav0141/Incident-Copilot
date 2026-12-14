@@ -6,3 +6,5 @@ chroma_runbooks/
 .pytest_cache/
 *.egg-info/
 .DS_Store
+data/
+artifacts/

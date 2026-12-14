@@ -55,11 +55,11 @@ class ApiHardeningTests(unittest.TestCase):
 
     def test_investigation_timeout_returns_504(self):
         class SlowGraph:
-            async def ainvoke(self, _initial):
+            async def ainvoke(self, _initial, session_id=None):
                 await asyncio.sleep(0.05)
                 return {"final_report": "too late"}
 
-        with patch.object(api, "build_graph", return_value=SlowGraph()), patch.dict(
+        with patch.object(api, "run_investigation", side_effect=SlowGraph().ainvoke), patch.dict(
             os.environ, {"INVESTIGATION_TIMEOUT_SECONDS": "0.001"}
         ):
             response = self.client.post(
@@ -71,7 +71,7 @@ class ApiHardeningTests(unittest.TestCase):
 
     def test_successful_investigation_returns_sources(self):
         class FakeGraph:
-            async def ainvoke(self, _initial):
+            async def ainvoke(self, _initial, session_id=None):
                 return {
                     "final_report": "Cause supported [issue: #42].",
                     "log_findings": "[log: payments.log:12]",
@@ -79,7 +79,7 @@ class ApiHardeningTests(unittest.TestCase):
                     "doc_findings": "[runbook: gateway.md#timeouts]",
                 }
 
-        with patch.object(api, "build_graph", return_value=FakeGraph()):
+        with patch.object(api, "run_investigation", side_effect=FakeGraph().ainvoke):
             response = self.client.post(
                 "/investigate",
                 json={"incident": "gateway timeout"},

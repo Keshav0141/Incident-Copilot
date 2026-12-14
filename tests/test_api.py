@@ -109,6 +109,33 @@ class ApiHardeningTests(unittest.TestCase):
             ["[issue: #42]", "[log: payments.log:12]", "[runbook: gateway.md#timeouts]"],
         )
 
+    def test_vercel_request_uses_stateless_graph_without_database(self):
+        class FakeGraph:
+            async def ainvoke(self, _initial, session_id=None):
+                self_session = session_id
+                return {
+                    "final_report": "Mock report [log: payments.log:12]",
+                    "log_findings": "[log: payments.log:12]",
+                    "issue_findings": "[issue: #42]",
+                    "doc_findings": "[runbook: gateway.md#timeouts]",
+                    "session_id_seen": self_session,
+                }
+
+        async def fake_run(initial, session_id=None):
+            self.assertIsNone(session_id)
+            return await FakeGraph().ainvoke(initial, session_id=session_id)
+
+        with patch.object(api, "run_investigation", side_effect=fake_run), patch.dict(
+            os.environ, {"VERCEL": "1"}, clear=False
+        ):
+            os.environ.pop("INCIDENT_MEMORY_DB", None)
+            response = self.client.post(
+                "/investigate", json={"incident": "gateway timeout"},
+                headers={"X-API-Key": "test-secret"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["session_id"])
+
     def test_timeout_setting_must_be_positive(self):
         with patch.dict(os.environ, {"INVESTIGATION_TIMEOUT_SECONDS": "0"}):
             with self.assertRaises(RuntimeError):

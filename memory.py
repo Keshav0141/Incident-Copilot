@@ -24,6 +24,10 @@ def memory_database_path() -> Path:
 
 async def run_investigation(initial: dict, session_id: str | None = None):
     """Run statelessly or with a persistent, thread-scoped SQLite checkpoint."""
+    if os.getenv("VERCEL") and not os.getenv("INCIDENT_MEMORY_DB"):
+        # Vercel functions do not provide durable local storage. Preserve the
+        # caller's session ID at the API layer, but never attempt SQLite writes.
+        session_id = None
     if session_id is None:
         return await build_graph().ainvoke(initial)
 

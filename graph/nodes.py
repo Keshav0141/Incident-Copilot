@@ -1,7 +1,9 @@
 """LangGraph nodes for Incident Copilot."""
 
+import asyncio
 import json
 import logging
+import os
 import re
 import sys
 import time
@@ -39,11 +41,24 @@ def _server_path(name: str) -> Path:
 
 async def _call_mcp_tool(server_file: str, query: str, extra_kwargs: dict | None = None) -> str:
     """Call an MCP tool via langchain-mcp-adapters over stdio."""
+    extra_kwargs = extra_kwargs or {}
+    if os.getenv("VERCEL"):
+        # Serverless functions cannot rely on long-lived stdio child processes.
+        # Call the same local tool implementations in-process instead.
+        if server_file == "logs_server.py":
+            from mcp_servers.logs_server import search_logs
+            return search_logs(query, **extra_kwargs)
+        if server_file == "github_server.py":
+            from mcp_servers.github_server import search_issues
+            return search_issues(query)
+        if server_file == "docs_server.py":
+            from mcp_servers.docs_server import _hybrid_search
+            return await asyncio.to_thread(_hybrid_search, query, extra_kwargs.get("k", 3))
+
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     from langchain_mcp_adapters.tools import load_mcp_tools
 
-    extra_kwargs = extra_kwargs or {}
     # Use the single query param appropriate to each server; extra_kwargs carries limit/k
     project_root = Path(__file__).resolve().parent.parent
     params = StdioServerParameters(

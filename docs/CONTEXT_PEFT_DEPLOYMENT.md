@@ -37,7 +37,7 @@ online incident-reporting graph. No fine-tuning result is claimed yet.
 
 ## Container and cloud deployment
 
-The Dockerfile builds the API image and exposes a health check. `render.yaml`
+The Dockerfile builds a lightweight API image from `requirements-api.txt` and exposes a health check. Because the persisted Chroma index is excluded from the image, the cloud container uses the documented BM25 fallback unless vector dependencies and a separately managed Chroma index are provisioned. `render.yaml`
 provides a Render Blueprint with a persistent disk for SQLite checkpoints and
 environment variables for secrets/provider configuration.
 

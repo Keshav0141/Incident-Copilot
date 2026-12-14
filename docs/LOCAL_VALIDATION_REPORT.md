@@ -13,11 +13,11 @@ Validation ran on the fetched `master` baseline `94a0d76` and a local working br
 ## Checks
 
 - Unit suite on Windows: **48 passed, 0 failed** (`python -m unittest discover -s tests -v`). The project virtual environment initially lacked the declared `langgraph-checkpoint-sqlite` dependency; installing that dependency enabled the complete suite.
-- Unit suite in the built Docker image before the checkpointer-forwarding fix: **47 passed, 0 failed**. Rebuild and rerun after the latest checkpointer change is pending.
+- Unit suite in the latest Docker image: **48 passed, 0 failed**.
 - Docker image build: passed for `incident-copilot:local`.
 - Compose configuration validation: passed (`docker compose config --quiet`).
 - Container health endpoint: returned `{"status":"ok"}`; container reached healthy state.
-- Unauthenticated API investigation: returned 503 when the app key was not configured. A random app-only key is now stored in ignored local `.env`; its value was not printed or committed.
+- The API investigation endpoint was called with the local app-only key from ignored `.env`; it returned a report with 31 cited sources in mock mode. The key value was not printed or committed. The Docker container is healthy and bound to `127.0.0.1:8000`.
 - Mock CLI investigation in the container: completed with log, issue, and runbook citations. It uses synthetic fixtures and a scripted mock model; it is a deterministic demo, not a real incident diagnosis.
 
 ## Measured retrieval and mock graph evaluation
@@ -42,8 +42,7 @@ Detailed per-case BM25 output is in the ignored local artifact `artifacts/retrie
 
 ## Still requiring operator credentials or separate validation
 
-- Configure a real `INCIDENT_COPILOT_API_KEY` before calling `/investigate` through the API or Compose.
 - Run the vector/hybrid benchmark with the Chroma collection and embedding model available.
-- Run a real provider evaluation with authorized provider credentials. No provider key was read, printed, or used.
+- Run a real provider evaluation with authorized provider credentials. Provider credentials are configured locally but were not used for these mock-mode checks.
 - Cloud deployment remains unconfigured and was not attempted.
 - The root-cause keyword proxy and correlated synthetic prompts do not establish production accuracy. Human-labelled, independent incidents and review are still needed.

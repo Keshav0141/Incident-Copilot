@@ -1,6 +1,7 @@
 """FastMCP server exposing log search over seed_data/logs.jsonl."""
 
 import json
+import re
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -31,6 +32,39 @@ def _load_logs():
             except json.JSONDecodeError:
                 continue
     return entries
+
+
+
+# Dependency identifiers worth following from one log line to others: hyphenated
+# names with an infrastructure suffix (order-db, session-cache, edge-lb) and the values
+# of host/db/pool/upstream/node style fields.
+_COMPONENT_RE = re.compile(
+    r"\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:db|cache|lb|queue|broker|cluster|proxy)\b"
+)
+_FIELD_RE = re.compile(r"\b(?:host|db|database|pool|upstream|node|cluster|target)=([A-Za-z0-9._:-]{3,})")
+EXPANSION_LIMIT = 6
+
+
+def _format(e: dict) -> str:
+    fil, ln = e.get("file", ""), e.get("line", "")
+    return (
+        f"{e.get('timestamp', '')} [{e.get('service', '')}] {e.get('level', '')} "
+        f"{fil}:{ln} {e.get('message', '')} [log: {fil}:{ln}]"
+    )
+
+
+def _components(entries: list[dict], query_tokens: list[str]) -> list[str]:
+    """Component identifiers mentioned in matched lines but absent from the query."""
+    found: list[str] = []
+    for e in entries:
+        message = str(e.get("message", ""))
+        candidates = _COMPONENT_RE.findall(message.lower()) + [
+            value.split(":")[0].lower() for value in _FIELD_RE.findall(message)
+        ]
+        for candidate in candidates:
+            if candidate not in found and not any(tok in candidate or candidate in tok for tok in query_tokens):
+                found.append(candidate)
+    return found[:5]
 
 
 @mcp.tool()
@@ -69,17 +103,32 @@ def search_logs(query: str, limit: int = 20) -> str:
     if not top:
         return f"No log lines matched query '{query}'."
 
-    lines = []
-    for e in top:
-        ts = e.get("timestamp", "")
-        svc = e.get("service", "")
-        lvl = e.get("level", "")
-        fil = e.get("file", "")
-        ln = e.get("line", "")
-        msg = e.get("message", "")
-        lines.append(f"{ts} [{svc}] {lvl} {fil}:{ln} {msg} [log: {fil}:{ln}]")
+    lines = [_format(e) for e in top]
     header = f"Found {len(top)} matching log line(s) for query '{query}':"
-    return header + "\n" + "\n".join(lines)
+    output = header + "\n" + "\n".join(lines)
+
+    # Second pass: lines about components the matched lines mention (for example the
+    # database behind a connection pool), so evidence that rules a component in or
+    # out is retrieved even when it shares no words with the query.
+    components = _components(top, tokens)
+    if components:
+        shown = {id(e) for e in top}
+        related = []
+        for e in entries:
+            if id(e) in shown:
+                continue
+            haystack = f"{e.get('message', '')} {e.get('service', '')}".lower()
+            hits = sum(1 for c in components if c in haystack)
+            if hits:
+                related.append((hits, e))
+        related.sort(key=lambda item: item[0], reverse=True)
+        extra = [e for _, e in related[:EXPANSION_LIMIT]]
+        if extra:
+            output += (
+                f"\n\nRelated component lines (expanded from: {', '.join(components)}):\n"
+                + "\n".join(_format(e) for e in extra)
+            )
+    return output
 
 
 if __name__ == "__main__":

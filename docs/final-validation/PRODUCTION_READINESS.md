@@ -16,7 +16,8 @@ The service behaves correctly and fails closed on the paths it was tested on. Th
 | Production | Pre-PR (`703be70`) | Provider configuration | **Serves mock reports.** Vercel defines only `INCIDENT_COPILOT_API_KEY` (Production scope); no provider key exists. `master`'s `get_llm()` falls back to the mock model when `OPENCODE_ZEN_API_KEY` is unset, so authenticated investigations return canned output without any LLM call. PR #18 replaces this with a 503 until `GROQ_API_KEY` is configured |
 | Preview `incident-copilot-git-codex-production-hardening-aryanp007.vercel.app` | PR head | Vercel build status | Build succeeded for each pushed commit |
 | Preview | PR head (`da5c05a`) | Reached with a Protection Bypass for Automation secret (created 2026-12-15) | `/health` 200, `/docs` 200, OpenAPI exposes the new response contract, oversized body 413. Without the bypass header: 302 to Vercel login |
-| Preview | PR head | `/investigate` | **503 "API authentication is not configured"** for both missing and wrong keys: correct fail-closed behaviour, because no environment variables are defined for the Preview environment. Live investigation requires the variables listed below |
+| Preview | PR head (`da5c05a`, before variables) | `/investigate` | 503 "API authentication is not configured": correct fail-closed behaviour while the Preview environment had no variables |
+| Preview | `ff81ca8`, after adding `GROQ_API_KEY`, `INCIDENT_COPILOT_API_KEY`, `LLM_PROVIDER`, `LLM_MODE`, `GROQ_MODEL` for Preview | Auth and live investigation (2026-12-15) | Missing key 401, wrong key 401, oversized body 413. **Authenticated live investigation on Vercel: HTTP 200 in 11.3 s**, real Groq, 4 LLM calls, `retry_count=1`, runbooks `bm25` with `fallback_reason=vector_unavailable`, status `insufficient_evidence` (seed-corpus Redis incident; the verifier would not adopt past issue #45 as this incident's cause) |
 | Local, `VERCEL=1` path | PR head | Live scenario evaluation | See the [evaluation report](../EVALUATION_REPORT.md) |
 | CI (GitHub Actions `quality`) | Each pushed commit | Compile, tests, BM25 benchmark, Docker build | Passed |
 
@@ -51,7 +52,8 @@ Deployment readiness (the build succeeds and the endpoints respond) is not the s
 
 ## Owner actions
 
-- In Vercel → Settings → Environment Variables, add for **Preview and Production**: `GROQ_API_KEY` (secret), `INCIDENT_COPILOT_API_KEY` (secret; Preview currently has none), `LLM_PROVIDER=groq`, `LLM_MODE=live`, `GROQ_MODEL=openai/gpt-oss-20b`. Redeploy afterwards: variables apply to new deployments only.
+- Vercel environment variables are now set for Preview and Production (done 2026-12-15). Production picks them up when the merged code deploys.
+- Delete the stray `INCIDENT_COPILOT` variable (Production) created by mistake during setup; the app ignores it, and it may hold the bypass secret.
 - A Protection Bypass for Automation secret now exists for Preview testing; it is stored in the local `.env` as `VERCEL_AUTOMATION_BYPASS_SECRET`. Delete it under Deployment Protection when it is no longer needed.
 - Review and merge PR #18 when satisfied, then run a Production validation.
 - Revoke the retired OpenCode Zen and Go keys still present in the local `.env`, if they are valid.

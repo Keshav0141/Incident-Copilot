@@ -61,6 +61,37 @@ class ApiHardeningTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 413)
 
+    def test_chunked_body_without_content_length_is_limited(self):
+        def chunks():
+            yield b'{"incident": "'
+            for _ in range(40):
+                yield b"x" * 1024
+            yield b'"}'
+
+        response = self.client.post(
+            "/investigate",
+            content=chunks(),
+            headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 413)
+
+    def test_small_chunked_body_is_accepted(self):
+        class FakeGraph:
+            async def ainvoke(self, _initial, session_id=None):
+                return {"final_report": "r", "verified": False, "verification_status": "insufficient"}
+
+        def chunks():
+            yield b'{"incident": "gateway '
+            yield b'timeout"}'
+
+        with patch.object(api, "run_investigation", side_effect=FakeGraph().ainvoke):
+            response = self.client.post(
+                "/investigate",
+                content=chunks(),
+                headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+            )
+        self.assertEqual(response.status_code, 200)
+
     def test_malformed_json_is_rejected_without_logging_body(self):
         sensitive = '{"incident":"synthetic-customer-token=do-not-log"'
         with self.assertLogs("incident_copilot.api", level="INFO") as captured:

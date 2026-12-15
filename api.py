@@ -26,6 +26,40 @@ logger = logging.getLogger("incident_copilot.api")
 MAX_REQUEST_BODY_BYTES = 16 * 1024
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 app = FastAPI(title="Incident Copilot", version="0.3.0")
+
+
+class BodySizeLimitMiddleware:
+    """Enforce the body limit on bytes actually received, not only on Content-Length.
+
+    A chunked request carries no Content-Length, so the header check alone lets an
+    arbitrarily large body be read into memory. This wrapper counts body bytes as
+    they arrive and stops with 413 as soon as the limit is crossed. FastAPI
+    re-raises HTTPException from body reading unchanged.
+    """
+
+    def __init__(self, app, max_bytes: int):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        received = 0
+
+        async def limited_receive():
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    raise HTTPException(status_code=413, detail="Request body exceeds the 16 KB limit.")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_REQUEST_BODY_BYTES)
 _SESSION_ID_RE = _re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 
 

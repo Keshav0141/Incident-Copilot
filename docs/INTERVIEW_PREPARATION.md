@@ -86,6 +86,6 @@ And because I tuned on those scenarios, I report the final numbers as developmen
 
 ## Likely follow-up questions
 
-- **"How do you know it works?"** 94 tests on the control flow and the checks, plus live runs on four synthetic scenarios with recorded outputs (`evaluation/results/`). It is not validated on real incidents, and I say so.
+- **"How do you know it works?"** 96 tests on the control flow and the checks, plus live runs on four synthetic scenarios with recorded outputs (`evaluation/results/`). It is not validated on real incidents, and I say so.
 - **"Why not let the LLM decide `verified`?"** Because it said `verified: true` while citing one source type, and wrote reports citing sections it never retrieved. Code can check those things cheaply and exactly.
 - **"What would you do next?"** A held-out labelled incident set with claim-level grading; service- or time-window-scoped log retrieval; a gateway with identity and rate limits; and a provider tier sized for the load.

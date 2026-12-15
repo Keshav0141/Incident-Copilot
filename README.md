@@ -6,7 +6,7 @@ Incident Copilot takes a description of a production incident, retrieves evidenc
 
 The key design choice is that **the model proposes and code decides**. `verified=true` is only returned when deterministic checks confirm that every citation in the verifier's judgement and in the report refers to evidence actually retrieved in this investigation, that the evidence spans at least two source types, and that the report was not truncated.
 
-> **Status:** a working prototype with a live deployment of an earlier version, live Groq validation on synthetic scenarios, and 94 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
+> **Status:** a working prototype with a live deployment of an earlier version, live Groq validation on synthetic scenarios, and 96 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
 
 [![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
 
@@ -120,7 +120,7 @@ The response includes `status`, `verified`, `report`, `sources` (validated repor
 $env:LLM_MODE = 'mock'
 python -m compileall -q . -x '\.venv'
 python -m pip check
-python -m pytest -q                                   # 94 passed
+python -m pytest -q                                   # 96 passed
 python benchmarks/retrieval_benchmark.py --k 3        # runbook retrieval metrics
 ```
 
@@ -166,7 +166,7 @@ CI (`.github/workflows/ci.yml`) runs compile, the unit tests, the BM25 benchmark
 - **Recall depends on keywords.** Logs and issues use token matching; evidence phrased differently from the planner's query is missed.
 - **Conflicts are under-reported.** The conflicting-evidence scenario abstained but labelled its result `insufficient`.
 - **Provider quota.** On Groq's free tier, throughput is about one investigation per minute.
-- **Security.** One shared API key, no per-user identity, no rate limiting, and a pattern-based injection filter. See the [security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
+- **Security.** One shared API key, no per-user identity, no application rate limiting, and a pattern-based injection filter. See the [security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
 
 ## Documentation
 

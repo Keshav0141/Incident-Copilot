@@ -27,7 +27,7 @@ Deployment readiness (the build succeeds and the endpoints respond) is not the s
 
 | Area | State | Evidence or gap |
 |---|---|---|
-| Functional workflow | Implemented and validated on synthetic data | 94 tests; live scenarios A–D |
+| Functional workflow | Implemented and validated on synthetic data | 96 tests; live scenarios A–D; live investigation on the Vercel Preview |
 | LLM integration | Implemented and validated live | Groq `openai/gpt-oss-20b`; fail-closed configuration; 502 with `error_class` on provider errors; output budget and truncation check |
 | Verification integrity | Implemented and validated | Code-checked citations for verifier and report; retry count truthful; truncated or fabricated reports cannot be `verified` |
 | Retrieval reliability | Implemented and validated | Bounded vector search with observable BM25 fallback; per-source failure isolation |
@@ -35,7 +35,7 @@ Deployment readiness (the build succeeds and the endpoints respond) is not the s
 | Performance | Measured | Warm median 5.1 s, cold ~19 s, about 7,400 tokens per investigation |
 | Throughput | **Limited by provider tier** | About 1 investigation per minute on Groq's free tier; 1 of 2 simultaneous requests rate-limited |
 | Authentication | Prototype level | One shared key; no per-user identity or tenant binding of sessions |
-| Abuse protection | **Missing** | No application rate limiting; body limit relies on `Content-Length` |
+| Abuse protection | Partial | Streamed and declared bodies are capped at 16 KB; **no application rate limiting** |
 | Prompt injection | Defence in depth, not a guarantee | Role separation, a pattern filter and citation checks; validated against one live poisoned scenario |
 | Observability | Implemented | Structured logs with node, LLM, retrieval and fallback timings and token counts; no incident content logged |
 | Secrets | Clean | No secrets tracked; `.env` ignored; stdio tools get no credentials |

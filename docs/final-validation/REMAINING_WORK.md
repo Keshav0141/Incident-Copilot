@@ -28,3 +28,13 @@ Current as of 2026-12-15. The detailed status is in [production readiness](PRODU
 - Persistent session storage and retention policy if sessions are needed on Vercel.
 - Re-audit and patch the optional `chromadb`/`orjson` stack before using vector search in any deployed path.
 - The LoRA experiment (`ml/finetune_lora.py`) remains untrained; it needs a labelled dataset.
+
+## Repository housekeeping (recommendations, nothing deleted)
+
+- **Safe to delete (their PRs are merged; GitHub squash-merged them, so their commits are not ancestors of `master`):** `reliability-and-security-improvements` (#1), `reliability-hardening` (#2), `end-to-end-graph-regression` (#3), `evaluation-quality-and-adversarial-tests` (#4), `production-api-hardening` (#5), `hybrid-retrieval-reliability` (#6), `context-memory-peft-cloud-readiness` (#7), `evaluation-memory-lora-validation` (#8), `final-validation-performance-hardening` (#9), `post-validation-remediation` (#11), `portfolio-release-materials` (#12), `vercel-fastapi-entrypoint` (#14), `vercel-runtime-fix` (#15), `fix/vercel-python-dependencies` (#17), `docs/production-validation` (#19); and `codex/production-hardening` once PR #20 is merged.
+- **Decide first:** open PRs #13 (`render-free-tier-demo`) and #16 (`codex/portfolio-release`), from 2026-12-14 and not reviewed; closed-unmerged #10 (`complete-validation`, 4 commits not in `master`).
+- **Stash on `master`** ("preserve local pre-sync work"): edits to `.env.example`, `README.md`, `api.py`, `graph/nodes.py` and `llm.py` from before the Groq migration. Probably superseded; inspect with `git stash show -p stash@{0}` before dropping.
+- **Local `master`** is stale at `703be70`; run `git switch master` and `git pull` after the final merge.
+- **Ignored local folders:** `artifacts/` and `.pytest_cache/` are disposable; keep `chroma_runbooks/` only for local vector search.
+- **Vercel Protection Bypass secret:** revoke it under Deployment Protection and remove `VERCEL_AUTOMATION_BYPASS_SECRET` from `.env` when Preview testing is finished.
+- Optional: enable "Automatically delete head branches" in the GitHub repository settings.

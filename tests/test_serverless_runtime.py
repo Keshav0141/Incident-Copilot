@@ -20,7 +20,7 @@ class ServerlessRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 with patch("mcp_servers.docs_server._keyword_search", return_value="bm25") as fallback:
                     result = await _call_mcp_tool("docs_server.py", "timeout", {"k": 3})
         self.assertEqual(result, "bm25")
-        fallback.assert_called_once_with("timeout", 3)
+        fallback.assert_called_once_with("timeout", 3, "vector timeout")
 
 
 if __name__ == "__main__":

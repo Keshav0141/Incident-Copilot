@@ -99,30 +99,41 @@ class _MockLLM:
 
         # Verifier — precise
         if "you are the verifier" in lower:
-            has_log = ("[log:" in prompt) or ("service-" in lower and ".log" in lower)
-            has_issue = ("[issue:" in prompt) or ("#41" in prompt or "#42" in prompt)
-            has_runbook = ("[runbook:" in prompt) or (".md" in lower and "runbook" in lower)
-            evidence_markers = sum([has_log, has_issue, has_runbook])
-            no_findings = prompt.lower().count("no log") + prompt.lower().count("no issue") + prompt.lower().count("no runbook")
-            if evidence_markers >= 2 and no_findings < 2:
+            supporting = []
+            for pattern in (r"\[log:[^\]]+\]", r"\[issue:[^\]]+\]", r"\[runbook:[^\]]+\]"):
+                match = re.search(pattern, prompt, re.IGNORECASE)
+                if match:
+                    supporting.append(match.group(0))
+            no_findings = lower.count("no log") + lower.count("no issue") + lower.count("no runbook")
+            if len(supporting) >= 2 and no_findings < 2:
                 return _MockResponse(
                     json.dumps(
                         {
+                            "status": "supported",
                             "verified": True,
                             "reasoning": "Evidence is corroborated across at least 2 independent sources (logs + issues/runbooks) with matching error signatures.",
+                            "supporting_citations": supporting,
+                            "conflicts": [],
+                            "missing_evidence": [],
+                            "next_diagnostics": [],
+                            "missing_angle": "",
                         }
                     )
                 )
-            else:
-                return _MockResponse(
-                    json.dumps(
-                        {
-                            "verified": False,
-                            "reasoning": "Only one source type has matching evidence; need additional corroboration from a second independent source.",
-                            "missing_angle": "Try alternative query terms (e.g. timeout -> connection timeout, OOM -> heap space, NPE -> NullPointer) and broaden runbook search.",
-                        }
-                    )
+            return _MockResponse(
+                json.dumps(
+                    {
+                        "status": "insufficient",
+                        "verified": False,
+                        "reasoning": "Only one source type has matching evidence; need additional corroboration from a second independent source.",
+                        "supporting_citations": supporting,
+                        "conflicts": [],
+                        "missing_evidence": ["A second independent source type that matches the error signature."],
+                        "next_diagnostics": ["Search logs and past incidents with alternative error keywords."],
+                        "missing_angle": "Try alternative query terms (e.g. timeout -> connection timeout, OOM -> heap space, NPE -> NullPointer) and broaden runbook search.",
+                    }
                 )
+            )
 
         # Fallback
         return _MockResponse("mock response for unmatched prompt")
@@ -246,6 +257,31 @@ def _is_retryable(exc: Exception) -> bool:
     ))
 
 
+def _provider_label() -> str:
+    return "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq")
+
+
+def classify_provider_error(exc: Exception) -> str:
+    """Map a provider exception to a stable, secret-free error class."""
+    status = getattr(exc, "status_code", None)
+    text = f"{type(exc).__name__} {exc}".lower()
+    if status == 401 or "authentication" in text or "unauthorized" in text:
+        return "authentication_failure"
+    if status == 403 or "permissiondenied" in text or "forbidden" in text:
+        return "authorization_failure"
+    if status == 429 or "ratelimit" in text or "rate limit" in text or "429" in text:
+        return "rate_limit"
+    if status == 404 or ("model" in text and ("not found" in text or "unavailable" in text or "decommissioned" in text)):
+        return "model_unavailable"
+    if "timeout" in text or "timed out" in text:
+        return "timeout"
+    if status is not None and 500 <= int(status) <= 599:
+        return "provider_server_error"
+    if "connection" in text:
+        return "connection_failure"
+    return "provider_failure"
+
+
 def invoke_llm(llm, prompt) -> str:
     """Invoke with bounded exponential backoff for transient provider failures."""
     attempts = max(1, min(int(os.getenv("LLM_MAX_ATTEMPTS", "3")), 5))
@@ -255,27 +291,32 @@ def invoke_llm(llm, prompt) -> str:
         try:
             result = llm.invoke(prompt)
             content = getattr(result, "content", str(result))
+            usage = getattr(result, "usage_metadata", None) or {}
             metrics_logger.info(
-                "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false",
-                "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq"),
+                "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false response_chars=%d input_tokens=%s output_tokens=%s",
+                _provider_label(),
                 (time.perf_counter() - started) * 1000,
                 attempt + 1,
+                len(content) if isinstance(content, str) else 0,
+                usage.get("input_tokens", "na"),
+                usage.get("output_tokens", "na"),
             )
             return content if isinstance(content, str) else str(content)
         except Exception as exc:
             if not _is_retryable(exc) or attempt == attempts - 1:
                 metrics_logger.warning(
-                    "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s",
-                    "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq"),
+                    "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s error_class=%s",
+                    _provider_label(),
                     (time.perf_counter() - started) * 1000,
                     attempt + 1,
                     type(exc).__name__,
+                    classify_provider_error(exc),
                 )
                 raise
             delay = min(base_delay * (2 ** attempt), 8.0) * random.uniform(0.8, 1.2)
-            print(
-                f"Transient LLM provider error ({attempt + 1}/{attempts}); "
-                f"retrying in {delay:.2f}s."
+            metrics_logger.warning(
+                "llm_retry provider=%s attempt=%d max_attempts=%d delay_s=%.2f error_class=%s",
+                _provider_label(), attempt + 1, attempts, delay, classify_provider_error(exc),
             )
             time.sleep(delay)
     raise RuntimeError("LLM invocation exhausted retries without a result.")

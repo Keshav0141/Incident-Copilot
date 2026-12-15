@@ -9,14 +9,15 @@ import secrets
 import time
 import uuid
 import re as _re
-from typing import List
+from typing import List, Literal
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from citations import validate_citations
 from security import validate_incident
 
 load_dotenv()
@@ -53,7 +54,9 @@ class JsonLogFormatter(logging.Formatter):
         }
         for field in (
             "request_id", "method", "path", "status_code", "duration_ms", "event",
-            "verified", "retry_count", "citation_count", "source_count",
+            "verified", "retry_count", "citation_count", "source_count", "status",
+            "llm_calls", "invalid_citation_count", "runbook_mode", "runbook_fallback",
+            "error_class",
         ):
             if hasattr(record, field):
                 payload[field] = getattr(record, field)
@@ -75,24 +78,53 @@ class InvestigateRequest(BaseModel):
     session_id: str | None = None
 
 
+InvestigationStatus = Literal[
+    "verified",
+    "unverified",
+    "insufficient_evidence",
+    "conflicting_evidence",
+    "retrieval_failed",
+]
+
+
+class CitationCheck(BaseModel):
+    cited: List[str] = Field(default_factory=list, description="Citations that appear in the report.")
+    valid: List[str] = Field(default_factory=list, description="Report citations found in retrieved evidence.")
+    invalid: List[str] = Field(default_factory=list, description="Report citations NOT found in retrieved evidence.")
+    validity: float | None = Field(None, description="valid / cited, or null when the report cites nothing.")
+
+
 class InvestigateResponse(BaseModel):
     report: str
-    sources: List[str]
+    sources: List[str] = Field(description="Report citations that were validated against retrieved evidence.")
     session_id: str
     verified: bool = False
-    retry_count: int = 0
+    retry_count: int = Field(0, description="Evidence-refinement retries that actually ran.")
     verifier_reasoning: str = ""
+    status: InvestigationStatus = "unverified"
+    request_id: str = ""
+    duration_ms: float = 0.0
+    llm_calls: int = 0
+    retrieved_sources: List[str] = Field(default_factory=list, description="Every citation returned by retrieval.")
+    citations: CitationCheck = Field(default_factory=CitationCheck)
+    retrieval: dict = Field(default_factory=dict, description="Per-source status, mode, fallback and duration.")
+    conflicts: List[str] = Field(default_factory=list)
+    missing_evidence: List[str] = Field(default_factory=list)
+    next_diagnostics: List[str] = Field(default_factory=list)
 
 
-def _extract_sources(report: str, findings_text: str = "") -> List[str]:
-    citations = re.findall(r"\[(?:log|issue|runbook):[^\]]+\]", report + "\\n" + findings_text)
-    seen: set[str] = set()
-    unique: List[str] = []
-    for citation in citations:
-        if citation not in seen:
-            seen.add(citation)
-            unique.append(citation)
-    return unique
+def _investigation_status(result: dict) -> str:
+    if result.get("verified"):
+        return "verified"
+    retrieval = result.get("retrieval") or {}
+    if retrieval and all(meta.get("status") == "failed" for meta in retrieval.values()):
+        return "retrieval_failed"
+    status = result.get("verification_status", "")
+    if status == "conflicting":
+        return "conflicting_evidence"
+    if status == "insufficient":
+        return "insufficient_evidence"
+    return "unverified"
 
 
 def _request_timeout_seconds() -> float:
@@ -119,6 +151,7 @@ async def require_investigate_access(api_key: str | None = Depends(api_key_heade
 @app.middleware("http")
 async def request_observability(request: Request, call_next):
     request_id = str(uuid.uuid4())
+    request.state.request_id = request_id
     started = time.perf_counter()
     status_code = 500
     try:
@@ -162,7 +195,12 @@ def health():
 
 
 @app.post("/investigate", response_model=InvestigateResponse)
-async def investigate(req: InvestigateRequest, _scope: str = Depends(require_investigate_access)):
+async def investigate(
+    req: InvestigateRequest,
+    request: Request,
+    _scope: str = Depends(require_investigate_access),
+):
+    request_id = getattr(request.state, "request_id", "")
     try:
         incident = validate_incident(req.incident)
         session_id = validate_session_id(req.session_id) if req.session_id else str(uuid.uuid4())
@@ -172,8 +210,16 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
     initial: dict = {
         "incident_description": incident,
         "retry_count": 0,
+        "retry_scheduled": False,
         "verified": False,
+        "verification_status": "",
         "verifier_reasoning": "",
+        "conflicts": [],
+        "missing_evidence": [],
+        "next_diagnostics": [],
+        "citation_check": {},
+        "llm_calls": 0,
+        "retrieval": {},
     }
     timeout_seconds = _request_timeout_seconds()
     started = time.perf_counter()
@@ -190,7 +236,7 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
     except asyncio.TimeoutError as exc:
         logger.warning(
             "investigation_timeout",
-            extra={"event": "investigation_timeout",
+            extra={"event": "investigation_timeout", "request_id": request_id,
                    "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
         )
         raise HTTPException(
@@ -198,32 +244,75 @@ async def investigate(req: InvestigateRequest, _scope: str = Depends(require_inv
             detail="Investigation exceeded the configured time limit.",
         ) from exc
     except RuntimeError as exc:
-        logger.exception("investigation_configuration_error")
+        logger.exception("investigation_configuration_error", extra={"request_id": request_id})
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        if not _is_provider_error(exc):
+            raise
+        from llm import classify_provider_error
+        error_class = classify_provider_error(exc)
+        logger.warning(
+            "investigation_provider_error",
+            extra={"event": "investigation_provider_error", "request_id": request_id,
+                   "error_class": error_class,
+                   "duration_ms": round((time.perf_counter() - started) * 1000, 2)},
+        )
+        raise HTTPException(
+            status_code=502,
+            detail={"message": "The LLM provider request failed.", "error_class": error_class},
+        ) from exc
 
     report = result.get("final_report", "")
-    findings_blob = "\\n".join(
-        result.get(key, "") for key in ("log_findings", "issue_findings", "doc_findings")
-    )
-    sources = _extract_sources(report, findings_blob)
+    findings = [result.get(key, "") for key in ("log_findings", "issue_findings", "doc_findings")]
+    check = validate_citations(report, findings)
+    # Defense in depth: a verified response must cite retrieved evidence and nothing else.
+    verified = bool(result.get("verified", False)) and bool(check["valid"]) and not check["invalid"]
+    if verified != bool(result.get("verified", False)):
+        result = {**result, "verified": False, "verification_status": "unverified_report"}
+    status = _investigation_status(result)
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
     logger.info(
         "investigation_complete",
-        extra={"event": "investigation_complete",
-               "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-               "verified": bool(result.get("verified", False)),
+        extra={"event": "investigation_complete", "request_id": request_id,
+               "duration_ms": duration_ms,
+               "status": status,
+               "verified": verified,
                "retry_count": int(result.get("retry_count", 0)),
-               "citation_count": len(sources), "source_count": len(set(
-                   re.findall(r"\[(log|issue|runbook):", " ".join(sources), re.IGNORECASE)
-               ))},
+               "llm_calls": int(result.get("llm_calls", 0)),
+               "citation_count": len(check["valid"]),
+               "invalid_citation_count": len(check["invalid"]),
+               "source_count": len(check["valid_source_types"]),
+               "runbook_mode": (result.get("retrieval") or {}).get("runbooks", {}).get("mode", ""),
+               "runbook_fallback": bool((result.get("retrieval") or {}).get("runbooks", {}).get("fallback", False))},
     )
     return InvestigateResponse(
         report=report,
-        sources=sources,
+        sources=check["valid"],
         session_id=session_id,
-        verified=bool(result.get("verified", False)),
+        verified=verified,
         retry_count=int(result.get("retry_count", 0)),
         verifier_reasoning=str(result.get("verifier_reasoning", "")),
+        status=status,
+        request_id=request_id,
+        duration_ms=duration_ms,
+        llm_calls=int(result.get("llm_calls", 0)),
+        retrieved_sources=check["retrieved"],
+        citations=CitationCheck(
+            cited=check["cited"], valid=check["valid"], invalid=check["invalid"], validity=check["validity"],
+        ),
+        retrieval=dict(result.get("retrieval") or {}),
+        conflicts=list(result.get("conflicts") or []),
+        missing_evidence=list(result.get("missing_evidence") or []),
+        next_diagnostics=list(result.get("next_diagnostics") or []),
     )
+
+
+def _is_provider_error(exc: Exception) -> bool:
+    try:
+        import openai
+    except ImportError:
+        return False
+    return isinstance(exc, openai.OpenAIError)
 
 
 if __name__ == "__main__":

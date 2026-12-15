@@ -5,16 +5,23 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from mcp_servers.data_paths import data_dir
+
 mcp = FastMCP("logs-server")
 
 LOGS_PATH = Path(__file__).resolve().parent.parent / "seed_data" / "logs.jsonl"
 
 
+def _logs_path() -> Path:
+    return data_dir() / "logs.jsonl"
+
+
 def _load_logs():
     entries = []
-    if not LOGS_PATH.exists():
+    path = _logs_path()
+    if not path.exists():
         return entries
-    with open(LOGS_PATH, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:

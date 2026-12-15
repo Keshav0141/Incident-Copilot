@@ -107,10 +107,17 @@ class ApiHardeningTests(unittest.TestCase):
                 headers={"X-API-Key": "test-secret"},
             )
         self.assertEqual(response.status_code, 200)
+        body = response.json()
+        # sources lists only report citations validated against retrieved evidence.
+        self.assertEqual(body["sources"], ["[issue: #42]"])
         self.assertEqual(
-            response.json()["sources"],
-            ["[issue: #42]", "[log: payments.log:12]", "[runbook: gateway.md#timeouts]"],
+            body["retrieved_sources"],
+            ["[log: payments.log:12]", "[issue: #42]", "[runbook: gateway.md#timeouts]"],
         )
+        self.assertEqual(body["citations"]["invalid"], [])
+        self.assertEqual(body["citations"]["validity"], 1.0)
+        self.assertEqual(body["status"], "verified")
+        self.assertEqual(body["request_id"], response.headers["X-Request-ID"])
         self.assertTrue(response.json()["verified"])
         self.assertEqual(response.json()["retry_count"], 1)
         self.assertEqual(response.json()["verifier_reasoning"], "Corroborated across logs and issues.")

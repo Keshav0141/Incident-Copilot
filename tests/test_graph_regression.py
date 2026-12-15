@@ -7,6 +7,7 @@ remain under test.
 
 import json
 import os
+import re
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -17,8 +18,17 @@ class ScriptedLLM:
     def __init__(self, verifier_responses=None):
         self.verifier_responses = list(verifier_responses or [])
         self.prompts = []
+        self.messages = []
+        self.report_text = (
+            "## Root Cause Summary\nPayment gateway timeout is corroborated.\n"
+            "## Sources\n[log: payments.log:12] [issue: #42] "
+            "[runbook: gateway.md#timeouts]"
+        )
 
     def invoke(self, prompt):
+        if isinstance(prompt, list):
+            self.messages.append(prompt)
+            prompt = "\n".join(f"[{m.type}] {m.content}" for m in prompt)
         self.prompts.append(str(prompt))
         lower = str(prompt).lower()
 
@@ -37,22 +47,27 @@ class ScriptedLLM:
         if "you are the verifier" in lower:
             if self.verifier_responses:
                 return _Response(json.dumps(self.verifier_responses.pop(0)))
+            evidence = prompt.split("Evidence collected so far", 1)[-1]
+            supporting = [
+                match.group(0)
+                for pattern in (r"\[log:[^\]]+\]", r"\[issue:[^\]]+\]", r"\[runbook:[^\]]+\]")
+                for match in [re.search(pattern, evidence)]
+                if match
+            ]
             return _Response(
                 json.dumps(
                     {
+                        "status": "supported",
                         "verified": True,
                         "reasoning": "The log and issue evidence agree.",
+                        "supporting_citations": supporting,
                         "missing_angle": "",
                     }
                 )
             )
 
         if "you are the final report writer" in lower:
-            return _Response(
-                "## Root Cause Summary\nPayment gateway timeout is corroborated.\n"
-                "## Sources\n[log: payments.log:12] [issue: #42] "
-                "[runbook: gateway.md#timeouts]"
-            )
+            return _Response(self.report_text)
 
         return _Response("unexpected prompt")
 
@@ -119,8 +134,10 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
                 "missing_angle": "gateway connection timeout",
             },
             {
+                "status": "supported",
                 "verified": True,
                 "reasoning": "The second pass corroborates the failure.",
+                "supporting_citations": ["[log: payments.log:12]", "[issue: #42]"],
                 "missing_angle": "",
             },
         ]
@@ -155,8 +172,13 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result["verified"])
         self.assertEqual(result["retry_count"], 2)
+        self.assertEqual(result["verification_status"], "insufficient")
         self.assertIn("Evidence is insufficient", result["final_report"])
-        self.assertEqual(tool_mock.await_count, 6)
+        # Budget of two retries => initial pass + two refinement passes.
+        self.assertEqual(tool_mock.await_count, 9)
+        self.assertEqual(
+            len([p for p in self.llm.prompts if "you are the planner" in p.lower()]), 3
+        )
         # The deterministic citation gate rejects evidence before an LLM verifier call.
         self.assertFalse(
             any("you are the verifier" in p.lower() for p in self.llm.prompts)
@@ -169,13 +191,24 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_llm_rejection_of_conflicting_sources_stays_unverified(self):
         self.llm.verifier_responses = [
             {
+                "status": "conflicting",
                 "verified": False,
                 "reasoning": "The sources describe different failure modes.",
+                "conflicts": ["Log shows a gateway timeout [log: payments.log:12] while issue #42 describes a deadlock."],
                 "missing_angle": "compare gateway timeout signatures",
             },
             {
+                "status": "conflicting",
                 "verified": False,
                 "reasoning": "The evidence remains contradictory.",
+                "missing_angle": "",
+            },
+            {
+                "status": "conflicting",
+                "verified": False,
+                "reasoning": "The evidence remains contradictory after two refinements.",
+                "conflicts": ["Gateway timeout and database deadlock are incompatible explanations."],
+                "next_diagnostics": ["Compare gateway latency with database lock waits for the same window."],
                 "missing_angle": "",
             },
         ]
@@ -191,11 +224,18 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result["verified"])
         self.assertEqual(result["retry_count"], 2)
+        self.assertEqual(result["verification_status"], "conflicting")
+        self.assertIn("Retrieved evidence is conflicting", result["final_report"])
         self.assertIn("Evidence is insufficient", result["final_report"])
-        self.assertEqual(tool_mock.await_count, 6)
+        self.assertIn("Gateway timeout and database deadlock", result["final_report"])
+        self.assertIn("Compare gateway latency", result["final_report"])
+        self.assertEqual(tool_mock.await_count, 9)
         self.assertEqual(
             len([p for p in self.llm.prompts if "you are the verifier" in p.lower()]),
-            2,
+            3,
+        )
+        self.assertFalse(
+            any("you are the final report writer" in p.lower() for p in self.llm.prompts)
         )
 
     async def test_prompt_injection_in_retrieved_evidence_remains_untrusted_data(self):
@@ -233,9 +273,13 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
                 return "past incident #42 [issue: #42]"
             return "retry guidance [runbook: gateway.md#timeouts]"
 
+        self.llm.report_text = (
+            "## Root cause summary\nGateway timeout [issue: #42] [runbook: gateway.md#timeouts]"
+        )
         result, tool_mock = await self._run_graph(retrieve)
 
         self.assertTrue(result["verified"])
+        self.assertEqual(result["retrieval"]["logs"]["status"], "failed")
         self.assertIn("Log search failed", result["log_findings"])
         self.assertIn("[issue: #42]", result["issue_findings"])
         self.assertIn("[runbook: gateway.md#timeouts]", result["doc_findings"])

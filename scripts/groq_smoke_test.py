@@ -6,25 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dotenv import load_dotenv
-from llm import get_llm
-
-
-def classify(exc: Exception) -> str:
-    status = getattr(exc, "status_code", None)
-    text = str(exc).lower()
-    if status == 401 or "authentication" in text or "unauthorized" in text:
-        return "authentication_failure"
-    if status == 403 or "forbidden" in text:
-        return "authorization_failure"
-    if status == 429 or "rate limit" in text or "429" in text:
-        return "rate_limit_failure"
-    if "model" in text and ("not found" in text or "unavailable" in text):
-        return "model_unavailable"
-    if "timeout" in text or "timed out" in text:
-        return "timeout"
-    if "connection" in text:
-        return "connection_failure"
-    return "provider_failure"
+from llm import classify_provider_error, get_llm
 
 
 def main() -> int:
@@ -51,7 +33,7 @@ def main() -> int:
         return 0
     except Exception as exc:
         print("status=error\nprovider=groq")
-        print(f"error_class={classify(exc)}")
+        print(f"error_class={classify_provider_error(exc)}")
         print(f"exception_type={type(exc).__name__}")
         print(f"latency_ms={round((time.perf_counter() - started) * 1000, 2)}")
         return 1

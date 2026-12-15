@@ -66,6 +66,8 @@ class _MockLLM:
 
         # Report — precise phrase to avoid catching verifier prompts that also contain "root cause"
         if "you are the final report writer" in lower:
+            # Only look at the evidence, not at the citation examples in the instructions.
+            prompt = prompt.split("Aggregated evidence", 1)[-1]
             log_cites = re.findall(r"\[log:\s*([^\]]+)\]", prompt)
             issue_cites = re.findall(r"\[issue:\s*#?(\d+)\]", prompt)
             rb_cites = re.findall(r"\[runbook:\s*([^\]]+)\]", prompt)
@@ -99,6 +101,8 @@ class _MockLLM:
 
         # Verifier — precise
         if "you are the verifier" in lower:
+            prompt = prompt.split("Evidence collected so far", 1)[-1]
+            lower = prompt.lower()
             supporting = []
             for pattern in (r"\[log:[^\]]+\]", r"\[issue:[^\]]+\]", r"\[runbook:[^\]]+\]"):
                 match = re.search(pattern, prompt, re.IGNORECASE)
@@ -261,6 +265,19 @@ def _provider_label() -> str:
     return "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq")
 
 
+def _retry_after_seconds(exc: Exception) -> float | None:
+    """Read the provider's Retry-After hint from an HTTP error, if present."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    value = headers.get("retry-after")
+    try:
+        return max(0.0, float(value)) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def classify_provider_error(exc: Exception) -> str:
     """Map a provider exception to a stable, secret-free error class."""
     status = getattr(exc, "status_code", None)
@@ -314,6 +331,18 @@ def invoke_llm(llm, prompt) -> str:
                 )
                 raise
             delay = min(base_delay * (2 ** attempt), 8.0) * random.uniform(0.8, 1.2)
+            retry_after = _retry_after_seconds(exc)
+            if retry_after is not None:
+                max_wait = float(os.getenv("LLM_MAX_RETRY_AFTER_SECONDS", "15"))
+                if retry_after > max_wait:
+                    # Waiting longer than the budget allows only delays the same failure.
+                    metrics_logger.warning(
+                        "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s error_class=%s retry_after_s=%.1f",
+                        _provider_label(), (time.perf_counter() - started) * 1000, attempt + 1,
+                        type(exc).__name__, classify_provider_error(exc), retry_after,
+                    )
+                    raise
+                delay = max(delay, retry_after)
             metrics_logger.warning(
                 "llm_retry provider=%s attempt=%d max_attempts=%d delay_s=%.2f error_class=%s",
                 _provider_label(), attempt + 1, attempts, delay, classify_provider_error(exc),

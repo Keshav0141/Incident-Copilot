@@ -11,8 +11,16 @@ LLM, so a fabricated or mistyped identifier cannot pass as evidence.
 import re
 
 SOURCE_TYPES = ("log", "issue", "runbook")
-_CITATION_RE = re.compile(r"\[\s*(log|issue|runbook)\s*:\s*([^\]]+?)\s*\]", re.IGNORECASE)
+# Some models (gpt-oss among them) emit full-width brackets: 【log: a.log:1】.
+_CITATION_RE = re.compile(r"[\[【]\s*(log|issue|runbook)\s*:\s*([^\]】]+?)\s*[\]】]", re.IGNORECASE)
+_FULLWIDTH_RE = re.compile(r"【\s*(log|issue|runbook)\s*:\s*([^】]+?)\s*】", re.IGNORECASE)
 _SPLIT_RE = re.compile(r"\s*[,;]\s*")
+_PART_PREFIX_RE = re.compile(r"^\s*(log|issue|runbook)\s*:\s*(.+)$", re.IGNORECASE)
+
+
+def normalize_brackets(text: str) -> str:
+    """Rewrite full-width citation brackets to the standard [kind: id] form."""
+    return _FULLWIDTH_RE.sub(lambda m: f"[{m.group(1).lower()}: {m.group(2)}]", text or "")
 
 
 def _normalize(kind: str, identifier: str) -> tuple[str, str]:
@@ -30,8 +38,9 @@ def _display(kind: str, identifier: str) -> str:
 def extract_citations(text: str) -> list[tuple[str, str]]:
     """Return normalized ``(kind, identifier)`` pairs in first-seen order.
 
-    A bracket that lists several identifiers, such as ``[issue: #41, #42]``, is
-    split into separate citations.
+    A bracket that lists several identifiers, such as ``[issue: #41, #42]`` or
+    ``[log: a.log:1, log: a.log:2; issue: #7]``, is split into separate citations;
+    a part that repeats or changes the source-type prefix uses that prefix.
     """
     seen: set[tuple[str, str]] = set()
     ordered: list[tuple[str, str]] = []
@@ -39,7 +48,11 @@ def extract_citations(text: str) -> list[tuple[str, str]]:
         for part in _SPLIT_RE.split(raw):
             if not part:
                 continue
-            key = _normalize(kind, part)
+            part_kind = kind
+            prefixed = _PART_PREFIX_RE.match(part)
+            if prefixed:
+                part_kind, part = prefixed.group(1), prefixed.group(2)
+            key = _normalize(part_kind, part)
             if key not in seen:
                 seen.add(key)
                 ordered.append(key)

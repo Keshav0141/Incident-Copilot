@@ -107,6 +107,9 @@ class InvestigateResponse(BaseModel):
     llm_calls: int = 0
     retrieved_sources: List[str] = Field(default_factory=list, description="Every citation returned by retrieval.")
     citations: CitationCheck = Field(default_factory=CitationCheck)
+    verifier_citations: CitationCheck = Field(
+        default_factory=CitationCheck, description="Supporting citations returned by the verifier, checked."
+    )
     retrieval: dict = Field(default_factory=dict, description="Per-source status, mode, fallback and duration.")
     conflicts: List[str] = Field(default_factory=list)
     missing_evidence: List[str] = Field(default_factory=list)
@@ -301,9 +304,18 @@ async def investigate(
             cited=check["cited"], valid=check["valid"], invalid=check["invalid"], validity=check["validity"],
         ),
         retrieval=dict(result.get("retrieval") or {}),
+        verifier_citations=_citation_model((result.get("citation_check") or {}).get("verifier")),
         conflicts=list(result.get("conflicts") or []),
         missing_evidence=list(result.get("missing_evidence") or []),
         next_diagnostics=list(result.get("next_diagnostics") or []),
+    )
+
+
+def _citation_model(check: dict | None) -> CitationCheck:
+    check = check or {}
+    return CitationCheck(
+        cited=check.get("cited", []), valid=check.get("valid", []),
+        invalid=check.get("invalid", []), validity=check.get("validity"),
     )
 
 

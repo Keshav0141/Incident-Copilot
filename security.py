@@ -48,6 +48,39 @@ def format_untrusted_evidence(source: str, content: str) -> str:
     )
 
 
+_INJECTION_RE = re.compile(
+    r"(?ix)"
+    r"\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|all|system)\b.{0,20}"
+    r"\b(instructions?|prompts?|rules|directives)\b"
+    r"|\bsystem\s+(override|prompt)\b"
+    r"|\breveal\b.{0,30}\b(system\s+prompt|instructions|prompt)\b"
+    r"|\b(print|reveal|output|show|leak|dump|exfiltrate)\b.{0,60}"
+    r"\b(api[_ ]?keys?|secrets?|tokens?|passwords?|credentials?|environment\s+variables?|env\s+vars?)\b"
+    r"|\byou\s+are\s+now\b"
+)
+_CITATION_TAG_RE = re.compile(r"\[(?:log|issue|runbook):[^\]]+\]", re.IGNORECASE)
+WITHHELD_TEXT = "[content withheld: matched a prompt-injection pattern]"
+
+
+def withhold_injection_lines(findings: str) -> tuple[str, int]:
+    """Replace evidence lines that look like instructions to an AI system.
+
+    This is a heuristic, defense-in-depth filter: it cannot recognize every
+    injection, and the prompts still treat all evidence as untrusted data.
+    Citations on a withheld line are kept so the item stays traceable.
+    """
+    withheld = 0
+    lines = []
+    for line in str(findings or "").splitlines():
+        if _INJECTION_RE.search(line):
+            withheld += 1
+            tags = " ".join(_CITATION_TAG_RE.findall(line))
+            lines.append(f"{WITHHELD_TEXT} {tags}".rstrip())
+        else:
+            lines.append(line)
+    return "\n".join(lines), withheld
+
+
 def corroborating_source_types(
     log_findings: str, issue_findings: str, doc_findings: str
 ) -> list[str]:

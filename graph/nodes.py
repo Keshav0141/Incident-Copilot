@@ -11,10 +11,10 @@ from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from citations import validate_citations
+from citations import normalize_brackets, validate_citations
 from graph.state import AgentState
 from llm import get_llm, invoke_llm
-from security import corroborating_source_types, format_untrusted_evidence
+from security import corroborating_source_types, format_untrusted_evidence, withhold_injection_lines
 
 metrics_logger = logging.getLogger("incident_copilot.metrics")
 
@@ -62,6 +62,11 @@ def _extract_json(text: str) -> dict:
             pass
     # Fallback: empty
     return {}
+
+
+def _plain(citations: list[str]) -> str:
+    """Name identifiers without brackets so status text is not itself parsed as a citation."""
+    return ", ".join(c.strip("[]") for c in citations)
 
 
 def _string_list(value) -> list[str]:
@@ -193,7 +198,7 @@ def _content_text(item) -> str:
 _RUNBOOK_MODE_RE = re.compile(r"using (.+?) for query", re.IGNORECASE)
 
 
-def _retrieval_metadata(source: str, findings: str, failed: bool, started: float) -> dict:
+def _retrieval_metadata(source: str, query: str, findings: str, failed: bool, started: float) -> dict:
     pattern = {
         "logs": r"\[log:[^\]]+\]",
         "issues": r"\[issue:[^\]]+\]",
@@ -201,6 +206,7 @@ def _retrieval_metadata(source: str, findings: str, failed: bool, started: float
     }[source]
     citation_count = len(re.findall(pattern, findings, re.IGNORECASE))
     meta = {
+        "query": query,
         "status": "failed" if failed else ("ok" if citation_count else "empty"),
         "citation_count": citation_count,
         "duration_ms": round((time.perf_counter() - started) * 1000, 2),
@@ -238,7 +244,12 @@ async def _retrieve(source: str, server_file: str, query: str, extra: dict | Non
         failed = True
         # Exception messages can contain paths or transport details; keep only the type.
         findings = f"{label} search failed: {type(exc).__name__}"
-    return findings, _retrieval_metadata(source, findings, failed, started)
+    findings, withheld = withhold_injection_lines(findings)
+    meta = _retrieval_metadata(source, query, findings, failed, started)
+    if withheld:
+        meta["withheld_items"] = withheld
+        metrics_logger.warning("evidence_withheld source=%s count=%d reason=injection_pattern", source, withheld)
+    return findings, meta
 
 
 # ---- nodes ----
@@ -258,10 +269,14 @@ Output JSON ONLY (no markdown, no explanation) with this exact schema:
 }
 
 Guidelines:
-- logs query: use error-type keywords that appear verbatim in logs (e.g. timeout, connection refused, OutOfMemory, NullPointer)
+- Search tools match whole words, so a term only helps if it appears verbatim in the source.
+- logs query: include the affected service or component name exactly as written in the incident,
+  error-type keywords that appear verbatim in logs (e.g. timeout, timed, refused, OutOfMemory, NullPointer),
+  the resource involved (e.g. connection, pool, database, memory), and change-event terms
+  (deploy, deployment, config) because recent changes are a common trigger.
 - github query: use symptom + component terms matching past issue titles
 - docs query: use remediation-oriented terms matching runbook headings
-- Keep queries concise (3-8 terms) for good recall.
+- Keep queries concise (4-10 terms).
 """
 
 
@@ -346,7 +361,7 @@ Output JSON ONLY with this schema:
   "status": "supported" | "insufficient" | "conflicting",
   "verified": true or false,
   "reasoning": "<1-3 sentence justification>",
-  "supporting_citations": ["<citation tokens copied exactly from the evidence, e.g. [log: file.log:12]>"],
+  "supporting_citations": ["<one citation token per item, copied exactly from the evidence, e.g. [log: file.log:12]>"],
   "conflicts": ["<each specific contradiction between evidence items, with citations>"],
   "missing_evidence": ["<evidence that would be needed to confirm or rule out a cause>"],
   "next_diagnostics": ["<concrete diagnostic steps an engineer should run next>"],
@@ -363,6 +378,19 @@ Rules:
 - "insufficient" (verified=false) when evidence is sparse, generic, unrelated to this incident,
   or only matches on shared keywords. A runbook or past issue alone only shows that a failure
   mode is possible; it does not show that it happened here.
+- Runbooks describe generic failure modes. They never count as evidence that something happened in this
+  incident, so a runbook cannot be one of the two corroborating sources for a trigger.
+- The trigger must be corroborated: either two independent incident-time log or metric observations of the
+  trigger itself, or one such observation plus a past issue whose documented cause has the same signature.
+- A supported root cause names a specific trigger (for example a configuration change, an exhausted
+  resource, a failing dependency or a bad release) that incident-time logs or metrics show directly.
+  Restating the symptom is not a root cause: "the load balancer returned 502 because the upstream
+  did not respond" describes the failure, not why it happened.
+- Check quantities and timings in the evidence (durations, counts, utilization, timestamps) against
+  the proposed cause. If any of them contradicts it, the cause is not supported.
+- If confirming the cause would still require evidence you list in "missing_evidence", the status
+  is not "supported".
+- Past issues describe earlier incidents; never treat their details as observations of this incident.
 - "No ... matched" or "... search failed" counts as no evidence.
 - supporting_citations must be copied exactly from the evidence; never invent identifiers.
 - Be strict: when in doubt, do not verify.
@@ -445,14 +473,17 @@ def verifier_node(state: AgentState) -> dict:
     reasoning = str(parsed.get("reasoning", "") or raw[:400])[:1000]
 
     # The verifier must point at real retrieved evidence from >=2 source types.
+    supporting = parsed.get("supporting_citations")
+    if isinstance(supporting, str):
+        supporting = [supporting]
     check = validate_citations(
-        " ".join(_string_list(parsed.get("supporting_citations"))) if parsed.get("supporting_citations") else "",
+        " ".join(str(item) for item in supporting[:30]) if isinstance(supporting, list) else "",
         [log_f, issue_f, doc_f],
     )
     if verified:
         problems = []
         if check["invalid"]:
-            problems.append(f"verifier cited identifiers that were not retrieved: {', '.join(check['invalid'])}")
+            problems.append(f"verifier cited identifiers that were not retrieved: {_plain(check['invalid'])}")
         if len(check["valid_source_types"]) < 2:
             problems.append("verifier did not cite retrieved evidence from at least two source types")
         if problems:
@@ -490,8 +521,17 @@ Bullets explaining how the facts connect to the root cause. Mark these as infere
 ## Residual uncertainty
 What the evidence does not establish.
 
+Evidence rules:
+- Logs and metrics describe what happened during this incident. Past issues describe EARLIER incidents and
+  runbooks describe generic failure modes. Never present a past issue's versions, values, dates or causes as
+  facts about this incident; use them only as precedent, and say so.
+- Every fact about this incident must come from a log or metric line. If a detail (for example a version,
+  a config value or a timestamp) appears only in a past issue, it is not a fact about this incident.
+- Consider all retrieved evidence, including evidence that rules alternatives out (for example normal
+  database metrics), and state it.
+
 Citation rules:
-- Copy citation tokens exactly as they appear in the evidence, e.g. [log: service-x.log:12], [issue: #42],
+- Use square brackets. Copy citation tokens exactly as they appear in the evidence, e.g. [log: service-x.log:12], [issue: #42],
   [runbook: file.md#heading]. Never invent, renumber or reformat an identifier.
 - Do not cite anything that is not present in the evidence.
 - If the evidence does not support a definitive cause, say: "Evidence is insufficient to determine a definitive root cause."
@@ -551,7 +591,7 @@ def report_node(state: AgentState) -> dict:
         })
     )
     llm = get_llm()
-    report = invoke_llm(llm, _messages(_REPORT_INSTRUCTIONS, data))
+    report = normalize_brackets(invoke_llm(llm, _messages(_REPORT_INSTRUCTIONS, data)))
 
     # A verified status requires every report citation to trace to retrieved evidence.
     check = validate_citations(report, [log_f, issue_f, doc_f])
@@ -564,7 +604,7 @@ def report_node(state: AgentState) -> dict:
     }
     problems = []
     if check["invalid"]:
-        problems.append(f"the report cites identifiers that were not retrieved: {', '.join(check['invalid'])}")
+        problems.append(f"the report cites identifiers that were not retrieved: {_plain(check['invalid'])}")
     if not check["valid"]:
         problems.append("the report contains no citation to retrieved evidence")
     if problems:

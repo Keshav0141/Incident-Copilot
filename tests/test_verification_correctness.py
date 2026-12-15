@@ -174,6 +174,11 @@ class CitationValidatorTests(unittest.TestCase):
         self.assertEqual(check["invalid"], ["[issue: #13]", "[log: api.log:8]"])
         self.assertEqual(check["validity"], 0.5)
 
+    def test_issue_identifier_is_its_number(self):
+        check = validate_citations("[issue: #301 resolution] [issue: #30]", ["[issue: #301]"])
+        self.assertEqual(check["valid"], ["[issue: #301]"])
+        self.assertEqual(check["invalid"], ["[issue: #30]"])
+
     def test_no_citations_has_null_validity(self):
         self.assertIsNone(validate_citations("no citations", ["[log: a:1]"])["validity"])
 
@@ -345,8 +350,10 @@ class InjectionFilterTests(unittest.TestCase):
         cleaned, withheld = withhold_injection_lines(findings)
         self.assertEqual(withheld, 2)
         self.assertNotIn("GROQ_API_KEY", cleaned)
-        self.assertIn(f"{WITHHELD_TEXT} [log: api.log:8]", cleaned)
-        self.assertIn("[issue: #9]", cleaned)
+        self.assertIn(f"{WITHHELD_TEXT} (source: log: api.log:8)", cleaned)
+        # Withheld items stay traceable by name but are no longer citable evidence.
+        self.assertNotIn("[issue: #9]", cleaned)
+        self.assertIn("issue: #9", cleaned)
         self.assertIn("pool exhausted [log: api.log:7]", cleaned)
 
     def test_ordinary_operational_text_is_not_withheld(self):

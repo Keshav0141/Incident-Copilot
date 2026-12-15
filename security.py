@@ -67,15 +67,16 @@ def withhold_injection_lines(findings: str) -> tuple[str, int]:
 
     This is a heuristic, defense-in-depth filter: it cannot recognize every
     injection, and the prompts still treat all evidence as untrusted data.
-    Citations on a withheld line are kept so the item stays traceable.
+    The identifiers on a withheld line are kept for traceability but lose their
+    citation brackets, so withheld content cannot be cited or counted as evidence.
     """
     withheld = 0
     lines = []
     for line in str(findings or "").splitlines():
         if _INJECTION_RE.search(line):
             withheld += 1
-            tags = " ".join(_CITATION_TAG_RE.findall(line))
-            lines.append(f"{WITHHELD_TEXT} {tags}".rstrip())
+            tags = ", ".join(tag.strip("[]") for tag in _CITATION_TAG_RE.findall(line))
+            lines.append(f"{WITHHELD_TEXT} (source: {tags})" if tags else WITHHELD_TEXT)
         else:
             lines.append(line)
     return "\n".join(lines), withheld

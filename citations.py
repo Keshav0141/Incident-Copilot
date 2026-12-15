@@ -27,7 +27,10 @@ def _normalize(kind: str, identifier: str) -> tuple[str, str]:
     kind = kind.lower()
     identifier = re.sub(r"\s+", "", identifier).lower()
     if kind == "issue":
-        identifier = identifier.lstrip("#")
+        # The identifier of an issue is its number; trailing words such as
+        # "#301 resolution" are annotation. A non-numeric id is kept as-is and fails.
+        number = re.match(r"#?(\d+)", identifier)
+        identifier = number.group(1) if number else identifier.lstrip("#")
     return kind, identifier
 
 

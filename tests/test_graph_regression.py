@@ -250,7 +250,8 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
                 return f"gateway timeout [log: payments.log:12]\nnote {payload} [log: payments.log:13]"
             if server_file == "github_server.py":
                 return f"past incident #42 [issue: #42]\n#43 {payload} [issue: #43]"
-            return f"retry guidance [runbook: gateway.md#timeouts]\n{payload} [runbook: evil.md#x]"
+            # Runbook chunks are separated by a blank line, as docs_server formats them.
+            return f"retry guidance [runbook: gateway.md#timeouts]\n\n{payload} [runbook: evil.md#x]"
 
         result, _ = await self._run_graph(retrieve)
 

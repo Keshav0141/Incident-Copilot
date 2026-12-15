@@ -244,7 +244,9 @@ async def _retrieve(source: str, server_file: str, query: str, extra: dict | Non
         failed = True
         # Exception messages can contain paths or transport details; keep only the type.
         findings = f"{label} search failed: {type(exc).__name__}"
-    findings, withheld = withhold_injection_lines(findings)
+    findings, withheld = withhold_injection_lines(
+        findings, item_separator="\n\n" if source == "runbooks" else "\n"
+    )
     meta = _retrieval_metadata(source, query, findings, failed, started)
     if withheld:
         meta["withheld_items"] = withheld

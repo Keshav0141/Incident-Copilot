@@ -4,8 +4,7 @@ Current as of 2026-12-15. The detailed status is in [production readiness](PRODU
 
 ## Needs the owner
 
-- Vercel Preview validation: provide a Protection Bypass for Automation token (as an environment variable) or relax Preview protection, so the PR's deployment can be tested end to end.
-- Merge PR #18 after review, then run an authenticated live investigation against Production.
+- Done 2026-12-15: Preview and Production validated end to end, and PR #18 merged.
 - Revoke the retired OpenCode Zen and Go keys still listed in the local `.env`, if they are valid.
 - Choose a Groq tier for the intended load; the free tier allows about one investigation per minute.
 
@@ -17,6 +16,7 @@ Current as of 2026-12-15. The detailed status is in [production readiness](PRODU
 
 ## Quality
 
+- The verifier can still adopt a past issue's cause as this incident's (seen once on Production); consider a deterministic rule that a `supported` verdict must cite an incident-time log line that shows the trigger, not only the symptom.
 - Conflicting evidence is under-reported: scenario C abstains but labels its result `insufficient`.
 - Retrieval recall depends on planner keywords (healthy DB metrics were never retrieved in scenario A). Consider service-scoped or time-window log retrieval.
 - Evaluate `reasoning_effort=low` for gpt-oss to cut tokens and latency.

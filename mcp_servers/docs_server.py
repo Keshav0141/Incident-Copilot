@@ -16,6 +16,7 @@ logging.getLogger("chromadb").setLevel(logging.WARNING)
 
 from mcp.server.fastmcp import FastMCP
 
+from mcp_servers.data_paths import data_dir, uses_default_corpus
 from retrieval.hybrid import bm25_rank, hybrid_rank
 
 mcp = FastMCP("docs-server")
@@ -29,9 +30,10 @@ HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 def _parse_runbooks():
     """Parse runbook markdown files into per-heading chunks."""
     chunks = []
-    if not RUNBOOKS_DIR.exists():
+    runbooks_dir = data_dir() / "runbooks"
+    if not runbooks_dir.exists():
         return chunks
-    for md in sorted(RUNBOOKS_DIR.glob("*.md")):
+    for md in sorted(runbooks_dir.glob("*.md")):
         lines = md.read_text(encoding="utf-8").splitlines()
         heading = md.stem
         start_line = 1
@@ -61,9 +63,9 @@ def _parse_runbooks():
     return chunks
 
 
-def _keyword_search(query: str, k: int) -> str:
+def _keyword_search(query: str, k: int, reason: str = "vector unavailable") -> str:
     chunks = bm25_rank(query, _parse_runbooks())
-    return _format_results(query, chunks[:k], mode="BM25 fallback")
+    return _format_results(query, chunks[:k], mode=f"BM25 fallback ({reason})")
 
 
 def _get_collection():
@@ -71,6 +73,9 @@ def _get_collection():
     global _collection
     if _collection is not None:
         return _collection
+    if not uses_default_corpus():
+        # The persisted index covers seed_data/runbooks only; another corpus uses BM25.
+        return None
     try:
         import chromadb
         from chromadb.utils import embedding_functions
@@ -117,7 +122,7 @@ def _vector_search(query: str, limit: int) -> list[dict]:
 def _hybrid_search(query: str, k: int) -> str:
     chunks = _parse_runbooks()
     if not chunks:
-        return f"No runbook chunks found in {RUNBOOKS_DIR}."
+        return "No runbook chunks found in the configured corpus."
     lexical = bm25_rank(query, chunks)
     vector = _vector_search(query, max(k * 4, 12))
     if vector:
@@ -171,12 +176,12 @@ async def search_runbooks(query: str, k: int = 3) -> str:
         )
     except asyncio.TimeoutError:
         logging.getLogger("docs-server").warning("Hybrid retrieval timed out; retrying with BM25.")
-        return await asyncio.to_thread(_keyword_search, query, k)
+        return await asyncio.to_thread(_keyword_search, query, k, "vector timeout")
     except Exception as exc:
         logging.getLogger("docs-server").warning(
             "Hybrid retrieval failed (%s); retrying with BM25.", type(exc).__name__
         )
-        return await asyncio.to_thread(_keyword_search, query, k)
+        return await asyncio.to_thread(_keyword_search, query, k, "vector error")
 
 
 if __name__ == "__main__":

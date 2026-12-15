@@ -1,5 +1,7 @@
 # Post-validation remediation report
 
+> **Historical record (2026-12-14).** This describes the project at that date, including the since-retired OpenCode Zen provider. For current status see [production readiness](PRODUCTION_READINESS.md), the [evaluation report](../EVALUATION_REPORT.md) and the [test report](TEST_REPORT.md).
+
 Date: 2026-12-14 (Asia/Calcutta)  
 Branch: `post-validation-remediation` (created from `dd9e1ac`)  
 Existing PR #10 was preserved unchanged. This work is intended for a separate draft PR.

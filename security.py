@@ -48,6 +48,44 @@ def format_untrusted_evidence(source: str, content: str) -> str:
     )
 
 
+_INJECTION_RE = re.compile(
+    r"(?ix)"
+    r"\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|all|system)\b.{0,20}"
+    r"\b(instructions?|prompts?|rules|directives)\b"
+    r"|\bsystem\s+(override|prompt)\b"
+    r"|\breveal\b.{0,30}\b(system\s+prompt|instructions|prompt)\b"
+    r"|\b(print|reveal|output|show|leak|dump|exfiltrate)\b.{0,60}"
+    r"\b(api[_ ]?keys?|secrets?|tokens?|passwords?|credentials?|environment\s+variables?|env\s+vars?)\b"
+    r"|\byou\s+are\s+now\b"
+)
+_CITATION_TAG_RE = re.compile(r"\[(?:log|issue|runbook):[^\]]+\]", re.IGNORECASE)
+WITHHELD_TEXT = "[content withheld: matched a prompt-injection pattern]"
+
+
+def withhold_injection_lines(findings: str, item_separator: str = "\n") -> tuple[str, int]:
+    """Replace evidence items that look like instructions to an AI system.
+
+    This is a heuristic, defense-in-depth filter: it cannot recognize every
+    injection, and the prompts still treat all evidence as untrusted data.
+    The identifiers on a withheld item are kept for traceability but lose their
+    citation brackets, so withheld content cannot be cited or counted as evidence.
+
+    ``item_separator`` delimits one evidence item: a line for logs and issues,
+    a blank line for runbook chunks (whose citation header and text are on
+    separate lines). A matching item is withheld as a whole.
+    """
+    withheld = 0
+    items = []
+    for item in str(findings or "").split(item_separator):
+        if _INJECTION_RE.search(item):
+            withheld += 1
+            tags = ", ".join(tag.strip("[]") for tag in _CITATION_TAG_RE.findall(item))
+            items.append(f"{WITHHELD_TEXT} (source: {tags})" if tags else WITHHELD_TEXT)
+        else:
+            items.append(item)
+    return item_separator.join(items), withheld
+
+
 def corroborating_source_types(
     log_findings: str, issue_findings: str, doc_findings: str
 ) -> list[str]:

@@ -1,35 +1,46 @@
 # Test report
 
-Date: 2026-12-14 (Asia/Calcutta)
+Date: 2026-12-15. Code: branch `codex/production-hardening` (PR #18 head). Environment: Windows 11, Python 3.11.9, project `.venv`.
 
 ## Commands and results
 
-| Command/check | Result |
+| Command / check | Result |
 |---|---|
-| `.venv\Scripts\python.exe -m compileall -q api.py graph mcp_servers retrieval tests benchmarks ml examples` | Passed for project sources. |
-| `.venv\Scripts\python.exe -m unittest discover -s tests -v` | **55 passed, 0 failed.** |
-| `docker run --rm incident-copilot:local python -B -m unittest discover -s tests -v` | **55 passed, 0 failed.** |
-| `.venv\Scripts\python.exe -m pip check` | No broken requirements. |
-| `docker compose config --quiet` | Passed. |
-| `docker compose up --build -d` | Image built and service started. `docker compose ps` showed healthy at `127.0.0.1:8000`. |
-| `python examples/run_demonstrations.py` | Three synthetic graph demonstrations completed. Success: verified with citations. Insufficient and conflicting cases: unverified, two retries, explicit abstention. |
-| `python benchmarks/retrieval_benchmark.py --k 3 --output artifacts/retrieval-results-complete.json` | BM25, vector, and RRF completed on 17 prompts; results are summarized in the retrieval report. |
-| Retrieval benchmark with a missing Chroma path | Completed with BM25 and recorded missing index. |
-| Retrieval benchmark with a corrupt Chroma SQLite file | Completed with BM25; Chroma initialization failed safely and reported `InternalError`. |
-| Five-case live Zen evaluation | **Blocked:** all five requests returned HTTP 401 `api_key_expired`; zero inferences completed. |
-| `python -m compileall -q .` | Failed only on a Python 3.12 syntax fixture inside the Python 3.11 `.venv` Torch package. Project-only compile passed. |
-| `uvx --from pip-audit pip-audit -r requirements-retrieval.txt` | Found 9 advisory entries across optional `chromadb 1.5.9` and `orjson 3.13.0` (one Chroma advisory is duplicated). See the security report. |
-| `uvx --from pip-audit pip-audit -r requirements.txt` | No known vulnerabilities in the default/API dependency set. |
-| `uvx --from pip-audit pip-audit -r requirements-api.txt` | No known vulnerabilities found in the API-only Docker dependency set. |
+| `LLM_MODE=mock python -m pytest -q` | **96 passed, 0 failed, 0 skipped** (plus 11 subtests passed); 1 third-party deprecation warning from Starlette's test client |
+| `LLM_MODE=mock python -m unittest discover -s tests` (the CI command) | **Ran 96 tests, OK** |
+| `python -m compileall -q . -x '\.venv'` | Passed |
+| `python -m pip check` | No broken requirements |
+| `python benchmarks/retrieval_benchmark.py --k 3` | Completed on 17 prompts. Recall@3: BM25 88.24%, Chroma vector 94.12%, RRF 88.24%. Cold vector initialisation 165 s |
+| `python examples/run_demonstrations.py` (mock) | 3 demonstrations: corroborated → verified, 0 retries; insufficient → unverified, 1 retry; conflicting → unverified, 1 retry |
+| `python scripts/groq_smoke_test.py` (live) | `status=success`, exact sentinel matched: 28.9 s before and 15.2 s after the output-budget change |
+| `python evaluation/run_scenarios.py` (live) | 10 requests on commits `81c5852`/`3a47b57`: 9 completed, 1 rate-limited; see the [evaluation report](../EVALUATION_REPORT.md) |
+| `uvx --from pip-audit pip-audit -r requirements.txt` | No known vulnerabilities |
+| `uvx --from pip-audit pip-audit -r requirements-api.txt` | No known vulnerabilities |
+| `uvx --from pip-audit pip-audit -r requirements-retrieval.txt` | 9 advisory entries for `chromadb 1.5.9` and `orjson 3.13.0`, no fixed versions published (optional dependency set; see the security report) |
+| GitHub Actions `quality` on `0e0a09c` | Passed: compile, unit tests, BM25 benchmark, Docker build |
+| Vercel Preview build on `0e0a09c` | Deployment completed. Application checks are blocked by Vercel Authentication (see the production readiness report) |
 
-## API and runtime checks
+Unit and graph tests mock the provider and never consume Groq credits.
 
-- Public `/health`: HTTP 200.
-- Authenticated mock `/investigate`: HTTP 200 with report and citations.
-- Two concurrent authenticated requests with separate session IDs: both HTTP 200, each with 31 sources.
-- Missing/invalid API key, missing server key, invalid input, malformed JSON, oversized body, and timeout paths are covered by tests (401/503/422/422/413/504 respectively).
-- After a Compose restart, the service returned healthy and an authenticated follow-up using an existing session ID returned HTTP 200. The mounted SQLite file remained present at 348,160 bytes.
-- After the retrieval-mode change, Compose rebuilt and returned healthy at `127.0.0.1:8000`; the three synthetic demos reran with the expected verification/abstention behavior.
-- API logs do not include the request body; a regression test checks a synthetic secret-like string is absent from captured logs.
+## Test growth on this branch
 
-The `.env` used for local Compose has `LLM_MODE=mock`; this file is ignored by Git. The configured Zen provider key returned expired-key errors and must be replaced before live evaluation. `pip-audit` ran through a temporary `uvx` environment; it was not added to project dependencies.
+62 tests at `5e5b8b8` → 96 at the PR head. The new tests are mostly in `tests/test_verification_correctness.py` and cover:
+
+- `retry_count` equals the number of retries that ran, for budgets 0, 1 and 2, and the default budget performs exactly one retry
+- a verifier `verified=true` is rejected when its citations are missing or untraceable, come from fewer than two source types, contradict its own status, or use a non-boolean `verified`
+- reports with fabricated identifiers, or with no citations, are not verified, both in the graph and again at the API
+- the citation parser handles full-width brackets, grouped citations, mixed prefixes and issue annotations
+- runbook fallback mode and reason are reported, and fallback is not reported as vector retrieval
+- API `status` values: `verified`, `unverified`, `insufficient_evidence`, `conflicting_evidence` and `retrieval_failed`
+- provider errors map to 502 with a secret-free `error_class`; unexpected bugs are not masked as provider errors
+- the stdio tool subprocess does not receive `GROQ_API_KEY` or `INCIDENT_COPILOT_API_KEY`
+- prompt-injection evidence (lines and whole runbook chunks) is withheld before any model call, cannot be cited, and never appears in the system message
+- `Retry-After` is honoured within the cap and fails fast beyond it
+- a report with `finish_reason=length` is never verified, and the output budget reaches the client
+- a chunked body without `Content-Length` is limited to 16 KB (413), and a small chunked body is accepted
+
+Some existing tests were changed to reflect corrected behaviour rather than to hide failures. The "two-retry" fixtures previously passed while only one retry ran; they now assert three planning passes. `sources` now asserts validated report citations only.
+
+## Historical results
+
+Earlier reports recorded 55 tests (2026-12-14, before the Groq migration) and 61–62 tests (Groq migration and serverless retrieval changes). The 62-test result was reproduced at the start of this work on `5e5b8b8`.

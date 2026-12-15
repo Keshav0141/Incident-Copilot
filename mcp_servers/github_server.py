@@ -5,15 +5,22 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from mcp_servers.data_paths import data_dir
+
 mcp = FastMCP("github-server")
 
 ISSUES_PATH = Path(__file__).resolve().parent.parent / "seed_data" / "issues.json"
 
 
+def _issues_path() -> Path:
+    return data_dir() / "issues.json"
+
+
 def _load_issues():
-    if not ISSUES_PATH.exists():
+    path = _issues_path()
+    if not path.exists():
         return []
-    with open(ISSUES_PATH, encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 

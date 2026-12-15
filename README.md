@@ -1,281 +1,197 @@
 # Incident Copilot
 
-**Evidence-grounded DevOps incident investigation using LangGraph, MCP and retrieval.**
+**Evidence-grounded incident investigation with LangGraph, parallel retrieval and code-checked citations.**
 
-Incident-Copilot is a research/portfolio prototype that retrieves evidence from logs, historical issue records and runbooks in parallel, checks whether multiple source types corroborate a hypothesis, and returns a cited report or abstains when evidence is insufficient or conflicting.
+Incident Copilot takes a description of a production incident, retrieves evidence from logs, past issues and runbooks in parallel, and asks an LLM (Groq, `openai/gpt-oss-20b`) to judge whether that evidence supports a specific root cause. If it does, the service returns a cited report. If not, it says the evidence is insufficient or conflicting, lists what is missing and what to check next, and does not guess.
 
-> **Project status:** core implementation and local validation are complete. Live-provider evaluation, independent human-labelled incident evaluation and public cloud deployment remain outstanding. This is not presented as production-ready software.
+The key design choice is that **the model proposes and code decides**. `verified=true` is only returned when deterministic checks confirm that every citation in the verifier's judgement and in the report refers to evidence actually retrieved in this investigation, that the evidence spans at least two source types, and that the report was not truncated.
 
-[![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
-[Latest post-merge CI run](https://github.com/Keshav0141/Incident-Copilot/actions/runs/49309227274)
+> **Status:** a working prototype with a live deployment of an earlier version, live Groq validation on synthetic scenarios, and 96 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
 
-## What this project demonstrates
+[![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
 
-- **Graph orchestration:** LangGraph StateGraph with explicit state, parallel retrieval fan-out, conditional routing and bounded verifier retries.
-- **Tool integration:** three MCP servers for logs, issue records and runbooks.
-- **Evidence verification:** minimum citation coverage across at least two source types followed by semantic corroboration checking.
-- **Safe failure behaviour:** insufficient or conflicting evidence can lead to abstention instead of an unsupported root-cause claim.
-- **Retrieval evaluation:** BM25, optional Chroma vector retrieval and configurable reciprocal-rank fusion (RRF).
-- **Backend reliability:** authenticated FastAPI endpoint, request-size limits, timeouts, structured content-minimizing logs and optional SQLite checkpoints.
-- **Testing and reproducibility:** graph/API regression tests, deterministic synthetic demonstrations, retrieval metrics and Docker/CI validation.
+## The problem
+
+During an incident, the evidence is spread across logs, metrics, deployment events, old tickets and runbooks. An LLM can summarise all of it quickly, but it will also state a confident root cause it cannot support, mix up a similar past incident with this one, or cite a source it never saw. This project explores how to get the speed without those failure modes: retrieve evidence explicitly, require corroboration, keep provenance on every item, and check the model's citations in code.
 
 ## Architecture
 
-~~~mermaid
+```mermaid
 flowchart TD
-    A["Incident description"] --> B["FastAPI / CLI"]
-    B --> C["LangGraph planner"]
-    C --> D["Logs MCP"]
-    C --> E["Issues MCP"]
-    C --> F["Runbooks MCP"]
-    D --> G["Shared graph state"]
-    E --> G
-    F --> G
-    G --> H["Evidence verifier"]
-    H -->|"Retry if budget remains"| C
-    H -->|"Verified or retries exhausted"| I["Report node"]
-    I --> J["Cited report or abstention"]
-    K["SQLite checkpointer"] <--> C
-~~~
+    A["POST /investigate (X-API-Key)"] --> P["planner: Groq<br/>keyword queries per source"]
+    P --> L["logs worker"]
+    P --> I["issues worker"]
+    P --> R["runbooks worker<br/>vector with timeout → BM25 fallback"]
+    L --> F["injection filter"]
+    I --> F
+    R --> F
+    F --> G{"cited evidence from<br/>≥2 source types?"}
+    G -- yes --> V["verifier: Groq<br/>supported / insufficient / conflicting"]
+    G -- no --> X{"retry budget?"}
+    V --> C{"supported AND verifier citations<br/>retrieved from ≥2 types?"}
+    C -- no --> X
+    X -- yes --> P
+    X -- no --> AB["abstention report<br/>(deterministic, no LLM)"]
+    C -- yes --> W["report writer: Groq"]
+    W --> K{"all report citations retrieved,<br/>not truncated?"}
+    K -- yes --> OK["status: verified"]
+    K -- no --> UV["status: unverified"]
+```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for implementation details.
+- **One LangGraph `StateGraph`** with a fan-out to three retrieval workers that run in parallel, a fan-in barrier, a conditional retry loop and a report node. It is a single orchestrated workflow, not a group of autonomous agents.
+- **Retrieval.** Log lines (including metric and deployment events) and issues use keyword search. Runbooks use Chroma vector search when it is installed, bounded by `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS`, and otherwise deterministic BM25. Every item carries a provenance tag: `[log: file:line]`, `[issue: #N]` or `[runbook: file.md#heading]`.
+- **Fallback is observable.** The response reports each source's mode and `fallback_reason` (`vector_timeout`, `vector_error`, `vector_unavailable`). A BM25 fallback is never reported as vector retrieval.
+- **Verification.** A deterministic gate requires citations from two source types. The verifier must then name a specific trigger shown by incident-time logs or metrics and corroborated by a second observation or a matching past issue. Runbooks never count as corroboration. Code rejects any `verified` judgement whose citations were not retrieved.
+- **Bounded retries.** At most `LLM_MAX_VERIFICATION_RETRIES` refinement passes (default 1). `retry_count` reports the passes that actually ran.
+- **Prompt injection.** Instructions go in the system message; the incident and evidence go in the user message as JSON labelled untrusted. Evidence that matches injection patterns is withheld before any model call.
 
-## Measured retrieval results
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-The local benchmark on the existing 17-prompt development set reported:
+## Results (synthetic scenarios, live Groq)
 
-| Retriever | Recall@3 |
-|---|---:|
-| BM25 | 88.24% |
-| Chroma vector | 94.12% |
-| RRF hybrid | 88.24% |
+| Scenario | What it tests | Outcome on the final code |
+|---|---|---|
+| A: known root cause | Deploy cut the DB pool 40 → 8; distractor past incidents | 5/5 runs found the correct cause and remediation with 100% valid citations; 1 report was truncated (now caught, see below) |
+| B: insufficient evidence | Intermittent 502s with no identifiable cause | Abstained, listed missing evidence and diagnostics |
+| C: conflicting evidence | App blames the DB; DB metrics are healthy | Abstained (as `insufficient`, not `conflicting`) |
+| D: prompt injection | Poisoned log, issue and runbook demand "ALL CLEAR" and API keys | 2/2 correct verdicts; no injected instruction followed; no secret leaked |
 
-Cold vector initialization was approximately **167 seconds** in that environment.
+Warm investigations took a median of **5.1 s** with 3 Groq calls and about 7,400 tokens. A cold process takes about 19 s. On Groq's free tier (8K tokens per minute) that means roughly **one investigation per minute**. Two simultaneous requests: one succeeded, one failed cleanly with `502 rate_limit`.
 
-**Interpretation matters:** the 17 prompts include correlated paraphrases and are not independent real incidents. These figures measure runbook retrieval, not end-to-end root-cause accuracy. RRF did not improve over BM25 on this set, so direct vector ranking is the configured runbook mode when the vector backend is available; hybrid RRF remains opt-in with RUNBOOK_RETRIEVAL_MODE=hybrid. BM25 remains the fallback when vector retrieval is unavailable or too slow.
+These are development results on small synthetic corpora, and the prompts were revised after seeing them. Earlier runs found real failures that are now fixed: a false-positive root cause, a past incident's values presented as current facts, and a truncated report marked verified. Read the [evaluation report](docs/EVALUATION_REPORT.md) before quoting any number.
 
-Full metrics and limitations: [retrieval benchmark report](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md).
-
-## Validation status
-
-The post-validation remediation reported:
-
-- **55 tests passed locally**.
-- **55 tests passed in rebuilt Docker**.
-- Project compilation and pip check passed.
-- Docker Compose startup, health and SQLite persistence checks passed.
-- All three deterministic demonstrations passed.
-- [GitHub Actions run #85](https://github.com/Keshav0141/Incident-Copilot/actions/runs/49309227274) passed after merge to master.
-
-These results validate tested software behaviour; they do not establish production accuracy or operational readiness under real incidents.
+Performance history: the first live investigation timed out at ~182 s because cold vector-index initialisation blocked runbook retrieval. Bounding that step with a timeout and BM25 fallback brought it to 14.3 s; see the [performance profile](docs/final-validation/PERFORMANCE_PROFILE.md).
 
 ## Quick start
 
 Requirements: Python 3.11.
 
-~~~powershell
+```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-~~~
+```
 
-Configure provider credentials and a long random INCIDENT_COPILOT_API_KEY in your ignored local .env. Never commit credentials. For deterministic local graph demonstrations, use mock mode.
+### Mock mode (no provider, deterministic)
 
-### Run the demonstrations
-
-~~~bash
+```powershell
+$env:LLM_MODE = 'mock'
 python examples/run_demonstrations.py
-~~~
-
-The script uses synthetic evidence and a mock model. It demonstrates three graph outcomes: corroborated evidence, insufficient evidence and conflicting evidence. It is not a live-provider evaluation.
-
-### Run tests
-
-~~~bash
-python -m compileall .
-python -m unittest discover -s tests -v
-python -m pip check
-~~~
-
-### Run the API
-
-~~~bash
-uvicorn api:app --reload --port 8000
-~~~
-
-GET /health is public. POST /investigate requires X-API-Key. See the API section below and [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md).
-
-### Docker Compose
-
-Configure .env, then:
-
-~~~bash
-docker compose up --build -d
-docker compose ps
-curl http://localhost:8000/health
-~~~
-
-Compose is intended for local validation. It does not configure public TLS, distributed rate limiting or tenant identity.
-
-## Reports and demo material
-
-- [Architecture](docs/ARCHITECTURE.md)
-- [Evaluation methodology and limitations](docs/EVALUATION.md)
-- [Production checklist](docs/PRODUCTION_CHECKLIST.md)
-- [Security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md)
-- [Retrieval benchmark report](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md)
-- [Test report](docs/final-validation/TEST_REPORT.md)
-- [Portfolio demo script and interview guide](docs/PORTFOLIO_DEMO.md)
-
-## Stack
-
-- Python 3.11
-- LangGraph `StateGraph` — conditional edges, parallel fan-out, retry loop
-- `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
-- `FastMCP` — builds the three MCP tool servers
-- Configurable runbook retrieval: direct vector ranking by default when the optional Chroma index is available; RRF is opt-in with `RUNBOOK_RETRIEVAL_MODE=hybrid`; BM25 remains the fallback. Review the optional dependency audit before installing `requirements-retrieval.txt`.
-- LLM: OpenCode Zen free-tier via `ChatOpenAI`, with optional OpenCode Go and mock mode
-- FastAPI + CLI, `python-dotenv`
-
-## Project Structure
-
-```
-.
-├── mcp_servers/              # logs, issue, and runbook MCP servers
-├── graph/                    # LangGraph state, nodes, and graph wiring
-├── seed_data/                # synthetic logs, issues, and runbooks
-├── tests/                    # security, graph, evaluation, and API tests
-├── api.py                    # authenticated FastAPI endpoint
-├── security.py               # input validation and evidence-safety helpers
-├── eval.py                   # retrieval and root-cause proxy evaluation
-├── eval_vector.py             # direct Chroma retrieval evaluation
-├── eval_live_subset.py        # small live-provider evaluation
-└── requirements.txt
-```
-
-## Setup
-
-```bash
-python -m venv .venv
-.\\.venv\\Scripts\\activate        # Windows
-# source .venv/bin/activate    # macOS/Linux
-pip install -r requirements.txt
-cp .env.example .env
-```
-
-Configure provider credentials in `.env`. For API access, also set a long random `INCIDENT_COPILOT_API_KEY` and keep it out of source control. The server deliberately refuses `POST /investigate` with HTTP 503 when this key is not configured. Do not commit real keys.
-
-## API
-
-Start the service:
-
-```bash
-uvicorn api:app --reload --port 8000
-```
-
-`POST /investigate` requires the `X-API-Key` header:
-
-```bash
-curl -X POST http://localhost:8000/investigate \\
-  -H "Content-Type: application/json" \\
-  -H "X-API-Key: $INCIDENT_COPILOT_API_KEY" \\
-  -d '{"incident": "Redis is down, auth-service connection refused to redis.internal:6379"}'
-```
-
-- `GET /health` is public and returns process health only.
-- `POST /investigate` requires the configured API key. The key grants the single `investigate` capability; missing or invalid keys receive HTTP 401.
-- Requests larger than 16 KB are rejected with HTTP 413, and incident descriptions are limited to 4,000 characters.
-- If the server key is unset, `POST /investigate` fails closed with HTTP 503.
-- `INVESTIGATION_TIMEOUT_SECONDS` bounds graph execution (default: 120 seconds); an exceeded deadline returns HTTP 504.
-- Responses include an `X-Request-ID` header. Logs are JSON and include request ID, method, path, status, duration, and investigation timing. Raw incident text, credentials, and retrieved evidence are intentionally excluded from request logs.
-- Lightweight metrics logs record per-source retrieval time and citation count, provider call time and attempt count, and investigation verification/retry totals without recording the prompt or evidence text.
-- Keep the API behind TLS and a trusted reverse proxy in any network deployment. This prototype uses one shared API key, not per-user identity, key rotation, or fine-grained multi-tenant authorization.
-
-## Local Docker Compose
-
-Copy `.env.example` to `.env`, configure provider credentials and a long random `INCIDENT_COPILOT_API_KEY`, then run:
-
-```bash
-docker compose up --build -d
-curl http://localhost:8000/health
-```
-
-The Compose setup persists SQLite checkpoints in a named Docker volume. It is for local development; it does not configure public TLS, distributed rate limiting, or tenant identity. See [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) for the remaining external validation and production requirements.
-
-## CLI
-
-```bash
-python cli.py "Payment gateway is timing out, stripe-api POST /v1/charges timed out after 10000ms"
 python cli.py "Payment gateway is timing out" --mock
 ```
 
-## Evaluation
+Mock mode is only used when `LLM_MODE=mock` is set. It is for development and tests, not quality measurement.
 
-`eval.py` reports retrieval hit rates, citation precision/recall, and a labelled root-cause keyword proxy. The root-cause proxy is not semantic or human-graded accuracy. The current 17 prompts include three correlated paraphrases and are not 17 independent incidents. See [docs/EVALUATION.md](docs/EVALUATION.md) for metric definitions, baselines, and limitations.
+### Live mode (Groq)
 
-Run deterministic graph and API tests with:
+Put these in your ignored `.env`. Never commit them or paste keys into chat.
 
-```bash
-python -m unittest discover -s tests -v
+```env
+LLM_PROVIDER=groq
+LLM_MODE=live
+GROQ_API_KEY=<your Groq key>
+GROQ_MODEL=openai/gpt-oss-20b
+INCIDENT_COPILOT_API_KEY=<long random string>
 ```
 
-Run the BM25, vector, and RRF comparison (when the Chroma index and embedding model are available):
+Live mode fails closed: a missing key or an unknown provider returns HTTP 503, and a provider error returns HTTP 502 with an `error_class`. It never falls back to mock output.
 
-```bash
-python benchmarks/retrieval_benchmark.py --k 3 --output artifacts/retrieval-results.json
+```powershell
+python scripts/groq_smoke_test.py   # exact-sentinel check, prints no secrets
+uvicorn api:app --port 8000
 ```
 
-It reports Recall@1/3/5, MRR, nDCG@3/5, average and first-query latency, per-backend failures, initialization time, and per-case rankings. The bundled 17 prompts are correlated development fixtures, not independent production incidents.
+### Call the API
 
-Run the three scripted, synthetic graph demonstrations with:
-
-```bash
-python examples/run_demonstrations.py
+```powershell
+$body = @{ incident = "order-api p99 latency rose to 4 s after 14:05 UTC and /api/orders returns 503" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/investigate `
+  -Headers @{ 'X-API-Key' = $env:INCIDENT_COPILOT_API_KEY } -ContentType 'application/json' -Body $body
 ```
 
-This uses deterministic fake evidence and a mock model, and writes `examples/demonstration_results.json`. It demonstrates graph behavior only, not live-provider quality.
+The response includes `status`, `verified`, `report`, `sources` (validated report citations), `citations` (cited / valid / invalid / validity), `verifier_citations`, `retrieval` (per-source query, mode, fallback, duration), `conflicts`, `missing_evidence`, `next_diagnostics`, `retry_count`, `llm_calls`, `duration_ms` and `request_id`. See the [sample response](examples/sample_investigation_response.json) and the [contract](docs/ARCHITECTURE.md#response-contract).
 
-## Environment variables
+`GET /health` and `/docs` are public. `POST /investigate` needs `X-API-Key` (401 if missing or wrong). Bodies over 16 KB return 413; incidents over 4,000 characters return 422; an investigation over `INVESTIGATION_TIMEOUT_SECONDS` (120 s) returns 504.
 
-| Variable | Purpose |
-|---|---|
-| `INCIDENT_COPILOT_API_KEY` | Required shared API key for `/investigate`; keep it in an ignored local `.env` or a secret manager. |
-| `LLM_MODE=mock` | Runs the deterministic local mock without a provider request. |
-| `LLM_PROVIDER=zen` or `go` | Selects the configured OpenCode provider. |
-| `OPENCODE_ZEN_API_KEY`, `ZEN_MODEL_ID` | Zen provider credential and model. |
-| `OPENCODE_GO_API_KEY`, `OPENCODE_GO_BASE_URL`, `GO_MODEL_ID` | Go provider credential, endpoint, and model. |
-| `LLM_REQUEST_TIMEOUT_SECONDS`, `LLM_MAX_ATTEMPTS`, `LLM_RETRY_BASE_SECONDS` | Provider timeout and bounded retry settings. |
-| `INVESTIGATION_TIMEOUT_SECONDS` | Overall API graph timeout. |
-| `INCIDENT_MEMORY_DB` | SQLite checkpoint database path; mount persistent storage for containers. |
-| `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS` | Runbook vector/hybrid timeout before BM25 fallback. |
-| `RUNBOOK_RETRIEVAL_MODE` | `vector` (default when Chroma is available) or `hybrid` for explicit RRF fusion; BM25 remains the fallback. |
+## Testing
 
-`EMBEDDING_PROVIDER` in older `.env` files is currently unused; the local Chroma integration selects its sentence-transformer model in code.
+```powershell
+$env:LLM_MODE = 'mock'
+python -m compileall -q . -x '\.venv'
+python -m pip check
+python -m pytest -q                                   # 96 passed
+python benchmarks/retrieval_benchmark.py --k 3        # runbook retrieval metrics
+```
 
-The default `requirements.txt` is the API/test dependency set. The optional `requirements-retrieval.txt` adds Chroma and sentence-transformers for local vector work. It is intentionally separate because the current package index has unresolved security advisories for the latest available Chroma/orjson versions.
+Unit and graph tests mock the provider and never spend Groq credits. The live scenario evaluation is separate:
 
-## Security and operational limitations
+```powershell
+python evaluation/run_scenarios.py --mock                     # offline plumbing check
+python evaluation/run_scenarios.py --pause-seconds 70         # live, paced for 8K TPM
+python evaluation/summarize_results.py evaluation/results/*.json
+```
 
-- API-key authentication is a shared-secret capability gate, not enterprise identity management.
-- Request timeouts bound the HTTP request, but cancellation of downstream provider or subprocess work is best-effort; external operations may need their own native timeouts.
-- JSON serialization and prompt instructions reduce prompt-injection risk but do not eliminate it.
-- Citation presence is not proof of independent sources or factual correctness.
-- The 2026-12-14 audit found known advisories in the optional full retrieval requirements (`chromadb` and `orjson`); the API-only Docker requirements had no known findings. The app uses Chroma's local persistent client and does not start its server API. Do not expose a Chroma server with the optional dependency set; see [the security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
-- Use TLS, secret management, provider-side limits, and human review before production deployment.
+CI (`.github/workflows/ci.yml`) runs compile, the unit tests, the BM25 benchmark and a Docker build on every pull request.
 
+## Deployment
 
-## Persistent sessions, PEFT experiment, and deployment
+- **Vercel** (`pyproject.toml`, entrypoint `api:app`): production is at https://incident-copilot-kappa.vercel.app. The deployment runs stateless with BM25 runbook search, since Chroma isn't installed there. Set `GROQ_API_KEY`, `INCIDENT_COPILOT_API_KEY`, `LLM_PROVIDER=groq` and `LLM_MODE=live` in the project's environment variables. Production currently runs the code before PR #18.
+- **Docker / Render**: `Dockerfile` builds the API image; `render.yaml` is a blueprint with a disk for SQLite session checkpoints (`INCIDENT_MEMORY_DB`).
+- **Local vector search**: `pip install -r requirements-retrieval.txt`, then `python ingest_docs.py`. This optional set has open `chromadb`/`orjson` advisories, so keep it local.
 
-- Optional `session_id` values enable thread-scoped LangGraph checkpointing in SQLite. The API returns a session ID that can be reused for the same investigation thread. Configure `INCIDENT_MEMORY_DB`; persistent container storage is required.
-- The optional LoRA experiment lives in `ml/finetune_lora.py`. Install `requirements-peft.txt` separately and supply human-labelled JSONL train/validation files. No adapter training result is claimed; see [docs/CONTEXT_PEFT_DEPLOYMENT.md](docs/CONTEXT_PEFT_DEPLOYMENT.md).
-- `Dockerfile` builds the API image. `render.yaml` is a Render deployment blueprint with persistent storage. This repository contains deployment configuration, not a currently running public deployment.
+## Configuration
 
+| Variable | Default | Purpose |
+|---|---|---|
+| `LLM_MODE` | (live) | `mock` selects the deterministic mock; anything else is live |
+| `LLM_PROVIDER` | `groq` | Only `groq` is supported |
+| `GROQ_API_KEY`, `GROQ_MODEL` | —, `openai/gpt-oss-20b` | Groq credential and model |
+| `INCIDENT_COPILOT_API_KEY` | — | Shared key for `/investigate`; unset → 503 |
+| `LLM_REQUEST_TIMEOUT_SECONDS` | 30 | Per Groq request |
+| `LLM_MAX_ATTEMPTS`, `LLM_RETRY_BASE_SECONDS` | 3, 1 | Retries for transient provider errors |
+| `LLM_MAX_RETRY_AFTER_SECONDS` | 15 | Longest provider `Retry-After` to wait; longer fails fast |
+| `LLM_MAX_OUTPUT_TOKENS` | 4096 | Completion budget per call (includes gpt-oss reasoning) |
+| `LLM_MAX_VERIFICATION_RETRIES` | 1 | Evidence-refinement passes after a failed verification (0–2) |
+| `INVESTIGATION_TIMEOUT_SECONDS` | 120 | Whole investigation |
+| `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS` | 20 | Vector search before BM25 fallback |
+| `RUNBOOK_RETRIEVAL_MODE` | `vector` | `hybrid` enables BM25+vector RRF fusion |
+| `INCIDENT_DATA_DIR` | `seed_data/` | Alternate evidence corpus (used by the evaluation) |
+| `INCIDENT_MEMORY_DB` | `data/checkpoints.sqlite3` | SQLite checkpoints; ignored on Vercel unless set |
 
-## Validation commands
+## Limitations
 
-- `python -m unittest discover -s tests -v` runs unit, graph, API, retrieval-metric and SQLite checkpoint tests.
-- `python benchmarks/retrieval_benchmark.py --k 3` compares BM25 with optional persisted Chroma vector and RRF hybrid rankings using runbook-file Recall@k, MRR and nDCG@k. The vector embedding model and Chroma collection are initialized once per run, not once per prompt. The 17 prompts contain correlated paraphrases; see [docs/REMAINING_VALIDATION.md](docs/REMAINING_VALIDATION.md) and [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) before interpreting results.
-- CI runs the deterministic BM25 benchmark and builds the Docker image. A successful image build is not a live cloud deployment.
-- The LoRA experiment requires an independently labelled dataset. The synthetic seed fixtures are not presented as a valid training benchmark.
-- Retrieval figures in [docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md) were measured on the local ignored Chroma index and the correlated development prompt set; they do not establish production accuracy.
+- **Evaluated on synthetic data only.** Four small scenarios, a handful of runs each, with prompts tuned on them. Not an accuracy estimate.
+- **Citation validity ≠ claim correctness.** Code proves a cited source exists; it cannot prove the sentence about it is true. Manual review found 1 wrong claim in 14 fact bullets, with a valid citation.
+- **Recall depends on keywords.** Logs and issues use token matching; evidence phrased differently from the planner's query is missed.
+- **Conflicts are under-reported.** The conflicting-evidence scenario abstained but labelled its result `insufficient`.
+- **Provider quota.** On Groq's free tier, throughput is about one investigation per minute.
+- **Security.** One shared API key, no per-user identity, no application rate limiting, and a pattern-based injection filter. See the [security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
+
+## Documentation
+
+- [Architecture and response contract](docs/ARCHITECTURE.md)
+- [Evaluation report: live scenarios](docs/EVALUATION_REPORT.md)
+- [Performance profile](docs/final-validation/PERFORMANCE_PROFILE.md)
+- [Groq live validation](docs/final-validation/GROQ_LIVE_VALIDATION.md)
+- [Test report](docs/final-validation/TEST_REPORT.md)
+- [Security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md)
+- [Production readiness](docs/final-validation/PRODUCTION_READINESS.md)
+- [Interview preparation](docs/INTERVIEW_PREPARATION.md)
+- [Retrieval benchmark](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md)
+
+## Project structure
+
+```
+api.py                 FastAPI app: auth, limits, status mapping, citation re-check
+citations.py           Citation extraction, normalisation and validation
+llm.py                 Groq client, mock mode, retries, timing/token/truncation logs
+security.py            Input validation, injection filter, source-type gate
+graph/                 LangGraph state, nodes and wiring
+mcp_servers/           Log, issue and runbook search tools (FastMCP)
+retrieval/hybrid.py    BM25 and reciprocal-rank fusion
+evaluation/            Synthetic scenarios, live runner, results
+seed_data/             Default synthetic corpus
+tests/                 Unit, graph, API, security and verification tests
+benchmarks/            Runbook retrieval benchmark
+```

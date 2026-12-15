@@ -1,4 +1,4 @@
-"""Shared LLM helper: ChatOpenAI pointed at OpenCode Zen with 429 retry + optional mock mode."""
+"""Shared LLM helper for Groq's OpenAI-compatible API and explicit mock mode."""
 
 import json
 import logging
@@ -12,10 +12,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-ZEN_BASE_URL = "https://opencode.ai/zen/v1"
-DEFAULT_MODEL = "mimo-v2.5-free"
-GO_BASE_URL = "https://opencode.ai/zen/go/v1"
-GO_DEFAULT_MODEL = "mimo-v2.5"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 metrics_logger = logging.getLogger("incident_copilot.metrics")
 
 
@@ -27,7 +25,7 @@ class _MockResponse:
 class _MockLLM:
     """Deterministic mock LLM keyed off prompt content.
 
-    Used when LLM_MODE=mock or when Zen free tier is rate-limited,
+    Used only when LLM_MODE=mock,
     so the pipeline and eval are demoable without network calls.
     """
 
@@ -68,6 +66,8 @@ class _MockLLM:
 
         # Report — precise phrase to avoid catching verifier prompts that also contain "root cause"
         if "you are the final report writer" in lower:
+            # Only look at the evidence, not at the citation examples in the instructions.
+            prompt = prompt.split("Aggregated evidence", 1)[-1]
             log_cites = re.findall(r"\[log:\s*([^\]]+)\]", prompt)
             issue_cites = re.findall(r"\[issue:\s*#?(\d+)\]", prompt)
             rb_cites = re.findall(r"\[runbook:\s*([^\]]+)\]", prompt)
@@ -101,30 +101,43 @@ class _MockLLM:
 
         # Verifier — precise
         if "you are the verifier" in lower:
-            has_log = ("[log:" in prompt) or ("service-" in lower and ".log" in lower)
-            has_issue = ("[issue:" in prompt) or ("#41" in prompt or "#42" in prompt)
-            has_runbook = ("[runbook:" in prompt) or (".md" in lower and "runbook" in lower)
-            evidence_markers = sum([has_log, has_issue, has_runbook])
-            no_findings = prompt.lower().count("no log") + prompt.lower().count("no issue") + prompt.lower().count("no runbook")
-            if evidence_markers >= 2 and no_findings < 2:
+            prompt = prompt.split("Evidence collected so far", 1)[-1]
+            lower = prompt.lower()
+            supporting = []
+            for pattern in (r"\[log:[^\]]+\]", r"\[issue:[^\]]+\]", r"\[runbook:[^\]]+\]"):
+                match = re.search(pattern, prompt, re.IGNORECASE)
+                if match:
+                    supporting.append(match.group(0))
+            no_findings = lower.count("no log") + lower.count("no issue") + lower.count("no runbook")
+            if len(supporting) >= 2 and no_findings < 2:
                 return _MockResponse(
                     json.dumps(
                         {
+                            "status": "supported",
                             "verified": True,
                             "reasoning": "Evidence is corroborated across at least 2 independent sources (logs + issues/runbooks) with matching error signatures.",
+                            "supporting_citations": supporting,
+                            "conflicts": [],
+                            "missing_evidence": [],
+                            "next_diagnostics": [],
+                            "missing_angle": "",
                         }
                     )
                 )
-            else:
-                return _MockResponse(
-                    json.dumps(
-                        {
-                            "verified": False,
-                            "reasoning": "Only one source type has matching evidence; need additional corroboration from a second independent source.",
-                            "missing_angle": "Try alternative query terms (e.g. timeout -> connection timeout, OOM -> heap space, NPE -> NullPointer) and broaden runbook search.",
-                        }
-                    )
+            return _MockResponse(
+                json.dumps(
+                    {
+                        "status": "insufficient",
+                        "verified": False,
+                        "reasoning": "Only one source type has matching evidence; need additional corroboration from a second independent source.",
+                        "supporting_citations": supporting,
+                        "conflicts": [],
+                        "missing_evidence": ["A second independent source type that matches the error signature."],
+                        "next_diagnostics": ["Search logs and past incidents with alternative error keywords."],
+                        "missing_angle": "Try alternative query terms (e.g. timeout -> connection timeout, OOM -> heap space, NPE -> NullPointer) and broaden runbook search.",
+                    }
                 )
+            )
 
         # Fallback
         return _MockResponse("mock response for unmatched prompt")
@@ -193,55 +206,53 @@ _MOCK_INSTANCE = _MockLLM()
 
 
 def get_llm():
-    """Return ChatOpenAI pointed at the configured provider, or mock.
+    """Return ChatOpenAI pointed at Groq, or mock only when explicitly requested.
 
-    Priority: LLM_MODE=mock > LLM_PROVIDER (go|zen, default zen).
+    Priority: LLM_MODE=mock > LLM_PROVIDER (groq, default groq).
     """
     if os.getenv("LLM_MODE", "").lower() == "mock":
         return _MOCK_INSTANCE
 
-    provider = os.getenv("LLM_PROVIDER", "zen").lower()
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
+    if provider != "groq":
+        raise RuntimeError(f"Unsupported LLM_PROVIDER={provider!r}; configure LLM_PROVIDER=groq or set LLM_MODE=mock.")
 
-    if provider == "go":
-        api_key = os.getenv("OPENCODE_GO_API_KEY", "")
-        if not api_key:
-            print("Warning: OPENCODE_GO_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock or set the key.")
-            return _MOCK_INSTANCE
-        base_url = os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL)
-        model = os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL
-        try:
-            from langchain_openai import ChatOpenAI
-        except ImportError as exc:
-            raise SystemExit(f"langchain-openai not installed: {exc}") from exc
-        return ChatOpenAI(
-            base_url=base_url,
-            api_key=api_key,
-            model=model,
-            temperature=0,
-            timeout=_provider_timeout(),
-            max_retries=0,
-        )
-
-    # default: zen
-    api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
+    api_key = os.getenv("GROQ_API_KEY", "")
     if not api_key:
-        print("Warning: OPENCODE_ZEN_API_KEY not set — falling back to mock LLM. Set LLM_MODE=mock explicitly to silence this.")
-        return _MOCK_INSTANCE
+        raise RuntimeError("GROQ_API_KEY is required when LLM_PROVIDER=groq; set LLM_MODE=mock explicitly for local mock execution.")
 
-    model = os.getenv("ZEN_MODEL_ID", DEFAULT_MODEL)
+    configured_model = os.getenv("GROQ_MODEL", os.getenv("GROQ_MODEL_ID"))
+    if configured_model == "":
+        raise RuntimeError("GROQ_MODEL must not be empty.")
+    model = configured_model or DEFAULT_MODEL
     try:
         from langchain_openai import ChatOpenAI
     except ImportError as exc:
         raise SystemExit(f"langchain-openai not installed: {exc}") from exc
 
     return ChatOpenAI(
-        base_url=ZEN_BASE_URL,
+        base_url=GROQ_BASE_URL,
         api_key=api_key,
         model=model,
         temperature=0,
         timeout=_provider_timeout(),
+        max_tokens=_max_output_tokens(),
         max_retries=0,  # retries are handled in invoke_llm
     )
+
+
+class LLMText(str):
+    """Model output text that also records the provider's finish reason."""
+
+    finish_reason: str | None = None
+
+
+def _max_output_tokens() -> int:
+    """Completion budget per call. gpt-oss counts hidden reasoning tokens against it."""
+    value = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096"))
+    if value <= 0:
+        raise ValueError("LLM_MAX_OUTPUT_TOKENS must be positive.")
+    return value
 
 
 def _provider_timeout() -> float:
@@ -265,6 +276,44 @@ def _is_retryable(exc: Exception) -> bool:
     ))
 
 
+def _provider_label() -> str:
+    return "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq")
+
+
+def _retry_after_seconds(exc: Exception) -> float | None:
+    """Read the provider's Retry-After hint from an HTTP error, if present."""
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if not headers:
+        return None
+    value = headers.get("retry-after")
+    try:
+        return max(0.0, float(value)) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def classify_provider_error(exc: Exception) -> str:
+    """Map a provider exception to a stable, secret-free error class."""
+    status = getattr(exc, "status_code", None)
+    text = f"{type(exc).__name__} {exc}".lower()
+    if status == 401 or "authentication" in text or "unauthorized" in text:
+        return "authentication_failure"
+    if status == 403 or "permissiondenied" in text or "forbidden" in text:
+        return "authorization_failure"
+    if status == 429 or "ratelimit" in text or "rate limit" in text or "429" in text:
+        return "rate_limit"
+    if status == 404 or ("model" in text and ("not found" in text or "unavailable" in text or "decommissioned" in text)):
+        return "model_unavailable"
+    if "timeout" in text or "timed out" in text:
+        return "timeout"
+    if status is not None and 500 <= int(status) <= 599:
+        return "provider_server_error"
+    if "connection" in text:
+        return "connection_failure"
+    return "provider_failure"
+
+
 def invoke_llm(llm, prompt) -> str:
     """Invoke with bounded exponential backoff for transient provider failures."""
     attempts = max(1, min(int(os.getenv("LLM_MAX_ATTEMPTS", "3")), 5))
@@ -274,27 +323,52 @@ def invoke_llm(llm, prompt) -> str:
         try:
             result = llm.invoke(prompt)
             content = getattr(result, "content", str(result))
+            usage = getattr(result, "usage_metadata", None) or {}
             metrics_logger.info(
-                "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false",
-                "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false response_chars=%d input_tokens=%s output_tokens=%s",
+                _provider_label(),
                 (time.perf_counter() - started) * 1000,
                 attempt + 1,
+                len(content) if isinstance(content, str) else 0,
+                usage.get("input_tokens", "na"),
+                usage.get("output_tokens", "na"),
             )
-            return content if isinstance(content, str) else str(content)
+            text = LLMText(content if isinstance(content, str) else str(content))
+            metadata = getattr(result, "response_metadata", None) or {}
+            text.finish_reason = metadata.get("finish_reason")
+            if text.finish_reason == "length":
+                metrics_logger.warning(
+                    "llm_truncated provider=%s output_tokens=%s", _provider_label(),
+                    usage.get("output_tokens", "na"),
+                )
+            return text
         except Exception as exc:
             if not _is_retryable(exc) or attempt == attempts - 1:
                 metrics_logger.warning(
-                    "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s",
-                    "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                    "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s error_class=%s",
+                    _provider_label(),
                     (time.perf_counter() - started) * 1000,
                     attempt + 1,
                     type(exc).__name__,
+                    classify_provider_error(exc),
                 )
                 raise
             delay = min(base_delay * (2 ** attempt), 8.0) * random.uniform(0.8, 1.2)
-            print(
-                f"Transient LLM provider error ({attempt + 1}/{attempts}); "
-                f"retrying in {delay:.2f}s."
+            retry_after = _retry_after_seconds(exc)
+            if retry_after is not None:
+                max_wait = float(os.getenv("LLM_MAX_RETRY_AFTER_SECONDS", "15"))
+                if retry_after > max_wait:
+                    # Waiting longer than the budget allows only delays the same failure.
+                    metrics_logger.warning(
+                        "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s error_class=%s retry_after_s=%.1f",
+                        _provider_label(), (time.perf_counter() - started) * 1000, attempt + 1,
+                        type(exc).__name__, classify_provider_error(exc), retry_after,
+                    )
+                    raise
+                delay = max(delay, retry_after)
+            metrics_logger.warning(
+                "llm_retry provider=%s attempt=%d max_attempts=%d delay_s=%.2f error_class=%s",
+                _provider_label(), attempt + 1, attempts, delay, classify_provider_error(exc),
             )
             time.sleep(delay)
     raise RuntimeError("LLM invocation exhausted retries without a result.")

@@ -42,6 +42,23 @@ Show the three outcomes:
 
 These demonstrations use synthetic evidence and a mock model. They are not live-provider quality results.
 
+## Show a live investigation (Groq)
+
+With `GROQ_API_KEY` in `.env`, run one live scenario through the real API in-process:
+
+~~~powershell
+python evaluation/run_scenarios.py --scenarios a
+~~~
+
+Open the newest file in `evaluation/results/` and walk through, in order:
+
+1. `retrieval`: the query each worker used, the runbook `mode` (`bm25`) and `fallback_reason`.
+2. `verifier_citations`: what the verifier claimed as support, checked by code.
+3. `report`: observed facts with citations, inference, remediation and residual uncertainty.
+4. `citations.invalid` (empty) and `status: verified`.
+
+Then run scenario B or C to show an abstention, and D to show poisoned evidence being withheld (`retrieval.*.withheld_items`). Allow about 70 s between live runs on Groq's free tier.
+
 ## Show API controls
 
 Start the API:
@@ -81,16 +98,14 @@ Interpret carefully:
 
 ## Show validation and CI
 
-The remediation validation reported 55 tests passing locally and in rebuilt Docker, compilation and pip check passing, Docker Compose health and persistence checks passing, and all three deterministic demonstrations passing.
-
-[GitHub Actions run #85](https://github.com/Keshav0141/Incident-Copilot/actions/runs/49309227274) passed after merge to master.
+94 automated tests pass (`python -m pytest -q`), and CI runs compile, tests, the BM25 benchmark and a Docker build on every pull request. Live results and their caveats are in [EVALUATION_REPORT.md](EVALUATION_REPORT.md).
 
 ## Limitations to state clearly
 
-1. The configured Zen API key expired; live provider evaluation has not yet succeeded.
+1. Live evaluation covers four small synthetic scenarios, with prompts revised after seeing them. It is not an accuracy estimate.
 2. The 17-prompt dataset is a development fixture set, not a human-labelled independent incident benchmark.
 3. The optional Chroma/orjson dependency set still has unresolved advisories. It is isolated from the default/API dependency set. Do not expose a Chroma server.
-4. No public cloud deployment has been performed.
+4. Production on Vercel runs the code before PR #18; the Preview is behind Vercel Authentication and has not been validated end to end.
 5. The shared API key is not multi-tenant identity and authorization.
 6. Prompt-injection safeguards reduce risk but do not eliminate it.
 
@@ -126,4 +141,4 @@ Obtain independent human-labelled incidents, run live-provider evaluation, remed
 - [ ] Run all three deterministic scenarios.
 - [ ] Explain metric caveats, not just the best number.
 - [ ] Show passing CI.
-- [ ] State that live evaluation and cloud deployment are not complete.
+- [ ] State that live evaluation is synthetic and small, and that the latest code is not yet validated on the deployment.

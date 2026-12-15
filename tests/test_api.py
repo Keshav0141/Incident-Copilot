@@ -61,6 +61,37 @@ class ApiHardeningTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 413)
 
+    def test_chunked_body_without_content_length_is_limited(self):
+        def chunks():
+            yield b'{"incident": "'
+            for _ in range(40):
+                yield b"x" * 1024
+            yield b'"}'
+
+        response = self.client.post(
+            "/investigate",
+            content=chunks(),
+            headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+        )
+        self.assertEqual(response.status_code, 413)
+
+    def test_small_chunked_body_is_accepted(self):
+        class FakeGraph:
+            async def ainvoke(self, _initial, session_id=None):
+                return {"final_report": "r", "verified": False, "verification_status": "insufficient"}
+
+        def chunks():
+            yield b'{"incident": "gateway '
+            yield b'timeout"}'
+
+        with patch.object(api, "run_investigation", side_effect=FakeGraph().ainvoke):
+            response = self.client.post(
+                "/investigate",
+                content=chunks(),
+                headers={"X-API-Key": "test-secret", "Content-Type": "application/json"},
+            )
+        self.assertEqual(response.status_code, 200)
+
     def test_malformed_json_is_rejected_without_logging_body(self):
         sensitive = '{"incident":"synthetic-customer-token=do-not-log"'
         with self.assertLogs("incident_copilot.api", level="INFO") as captured:
@@ -95,6 +126,9 @@ class ApiHardeningTests(unittest.TestCase):
                     "log_findings": "[log: payments.log:12]",
                     "issue_findings": "[issue: #42]",
                     "doc_findings": "[runbook: gateway.md#timeouts]",
+                    "verified": True,
+                    "retry_count": 1,
+                    "verifier_reasoning": "Corroborated across logs and issues.",
                 }
 
         with patch.object(api, "run_investigation", side_effect=FakeGraph().ainvoke):
@@ -104,10 +138,20 @@ class ApiHardeningTests(unittest.TestCase):
                 headers={"X-API-Key": "test-secret"},
             )
         self.assertEqual(response.status_code, 200)
+        body = response.json()
+        # sources lists only report citations validated against retrieved evidence.
+        self.assertEqual(body["sources"], ["[issue: #42]"])
         self.assertEqual(
-            response.json()["sources"],
-            ["[issue: #42]", "[log: payments.log:12]", "[runbook: gateway.md#timeouts]"],
+            body["retrieved_sources"],
+            ["[log: payments.log:12]", "[issue: #42]", "[runbook: gateway.md#timeouts]"],
         )
+        self.assertEqual(body["citations"]["invalid"], [])
+        self.assertEqual(body["citations"]["validity"], 1.0)
+        self.assertEqual(body["status"], "verified")
+        self.assertEqual(body["request_id"], response.headers["X-Request-ID"])
+        self.assertTrue(response.json()["verified"])
+        self.assertEqual(response.json()["retry_count"], 1)
+        self.assertEqual(response.json()["verifier_reasoning"], "Corroborated across logs and issues.")
 
     def test_vercel_request_uses_stateless_graph_without_database(self):
         class FakeGraph:

@@ -1,6 +1,6 @@
-"""Live Zen subset — 5 items with real LLM (no mock).
+"""Live Groq subset — 5 items with real LLM (no mock).
 
-Run when Zen 429 clears. Currently expect FreeUsageLimitError; the script
+Run when Groq rate limits clear. The script
 handles it and reports. Use to get one honest non-mock number for the resume.
 
 Usage: python eval_live_subset.py
@@ -40,9 +40,9 @@ async def main():
     questions = [q for q in all_q if q["id"] in subset_ids]
 
     if os.getenv("LLM_MODE", "").lower() == "mock":
-        print("Warning: LLM_MODE=mock is set — live eval needs real Zen. Unset it.")
-    if not os.getenv("OPENCODE_ZEN_API_KEY"):
-        print("OPENCODE_ZEN_API_KEY not set — cannot run live.")
+        print("Warning: LLM_MODE=mock is set — live eval needs real Groq. Unset it.")
+    if not os.getenv("GROQ_API_KEY"):
+        print("GROQ_API_KEY not set — cannot run live.")
 
     graph = build_graph()
     hits_all = 0

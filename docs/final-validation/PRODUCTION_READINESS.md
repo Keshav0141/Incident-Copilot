@@ -4,7 +4,12 @@ Date: 2026-12-15. PR [#18](https://github.com/Keshav0141/Incident-Copilot/pull/1
 
 ## PR #20 status
 
-PR #20 (trigger grounding, conflict handling, log dependency expansion, corpus-specific vector caching) is open, and CI passes. It is **not deployed to Production** until it is merged. After the merge: confirm that Production serves the merge commit, send an authenticated live request, and check the new `trigger` field.
+PR #20 was merged as `2fa3565` (CI passed on `master`) and deployed. Production checks after the merge:
+
+- `/health` 200 and `/docs` 200.
+- Missing key 401, wrong key 401, chunked 40 KB body 413.
+- The OpenAPI schema includes the new `trigger` field.
+- **The authenticated live investigation is BLOCKED.** Groq's daily quota was exhausted, and the request returned `502 {"error_class": "rate_limit"}` after 6 s. That confirms a clean failure with no mock output; re-run the Redis incident after the quota resets.
 
 ## Summary
 

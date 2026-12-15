@@ -17,7 +17,7 @@ Date: 2026-12-15. Code: branch `codex/production-hardening` (PR #18 head). Envir
 | `uvx --from pip-audit pip-audit -r requirements.txt` | No known vulnerabilities |
 | `uvx --from pip-audit pip-audit -r requirements-api.txt` | No known vulnerabilities |
 | `uvx --from pip-audit pip-audit -r requirements-retrieval.txt` | 9 advisory entries for `chromadb 1.5.9` and `orjson 3.13.0`, no fixed versions published (optional dependency set; see the security report) |
-| GitHub Actions `quality` on `0e0a09c` | Passed: compile, unit tests, BM25 benchmark, Docker build |
+| GitHub Actions `quality` | Passed on PR #20's final head `b45444a` and on `master` after the merge (`2fa3565`): compile, unit tests, BM25 benchmark, Docker build |
 | Vercel Preview build on `0e0a09c` | Deployment completed. Application checks are blocked by Vercel Authentication (see the production readiness report) |
 
 Unit and graph tests mock the provider and never consume Groq credits.

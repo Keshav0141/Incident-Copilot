@@ -75,6 +75,10 @@ class RetryBudgetTests(unittest.IsolatedAsyncioTestCase):
 
 class VerifierCitationTests(unittest.IsolatedAsyncioTestCase):
     async def _run(self, verifier_response, report_text=None):
+        # Tests here exercise other checks, so supply a grounded trigger unless one is given.
+        if verifier_response.get("verified") is True and "trigger" not in verifier_response:
+            verifier_response = {**verifier_response, "trigger": "pool exhausted",
+                                 "trigger_citations": ["[log: api.log:7]"]}
         llm = ScriptedLLM([verifier_response])
         llm.report_text = REPORT
         if report_text is not None:

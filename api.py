@@ -145,6 +145,10 @@ class InvestigateResponse(BaseModel):
         default_factory=CitationCheck, description="Supporting citations returned by the verifier, checked."
     )
     retrieval: dict = Field(default_factory=dict, description="Per-source status, mode, fallback and duration.")
+    trigger: dict = Field(
+        default_factory=dict,
+        description="Verifier's claimed trigger and whether it appears in cited incident-time log lines.",
+    )
     conflicts: List[str] = Field(default_factory=list)
     missing_evidence: List[str] = Field(default_factory=list)
     next_diagnostics: List[str] = Field(default_factory=list)
@@ -339,10 +343,24 @@ async def investigate(
         ),
         retrieval=dict(result.get("retrieval") or {}),
         verifier_citations=_citation_model((result.get("citation_check") or {}).get("verifier")),
+        trigger=_trigger_summary((result.get("citation_check") or {}).get("verifier")),
         conflicts=list(result.get("conflicts") or []),
         missing_evidence=list(result.get("missing_evidence") or []),
         next_diagnostics=list(result.get("next_diagnostics") or []),
     )
+
+
+def _trigger_summary(check: dict | None) -> dict:
+    check = check or {}
+    grounding = check.get("trigger_grounding")
+    if not grounding:
+        return {}
+    return {
+        "text": check.get("trigger", ""),
+        "grounded": bool(grounding.get("grounded")),
+        "matched_terms": list(grounding.get("matched_terms") or [])[:10],
+        "reason": grounding.get("reason", ""),
+    }
 
 
 def _citation_model(check: dict | None) -> CitationCheck:

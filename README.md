@@ -6,7 +6,7 @@ Incident Copilot takes a description of a production incident, retrieves evidenc
 
 The key design choice is that **the model proposes and code decides**. `verified=true` is only returned when deterministic checks confirm that every citation in the verifier's judgement and in the report refers to evidence actually retrieved in this investigation, that the evidence spans at least two source types, and that the report was not truncated.
 
-> **Status:** a working prototype with a live deployment of an earlier version, live Groq validation on synthetic scenarios, and 96 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
+> **Status:** a working prototype deployed on Vercel (Production and Preview validated live with Groq), live Groq validation on synthetic scenarios, and 117 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
 
 [![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
 
@@ -41,7 +41,7 @@ flowchart TD
 - **One LangGraph `StateGraph`** with a fan-out to three retrieval workers that run in parallel, a fan-in barrier, a conditional retry loop and a report node. It is a single orchestrated workflow, not a group of autonomous agents.
 - **Retrieval.** Log lines (including metric and deployment events) and issues use keyword search. Runbooks use Chroma vector search when it is installed, bounded by `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS`, and otherwise deterministic BM25. Every item carries a provenance tag: `[log: file:line]`, `[issue: #N]` or `[runbook: file.md#heading]`.
 - **Fallback is observable.** The response reports each source's mode and `fallback_reason` (`vector_timeout`, `vector_error`, `vector_unavailable`). A BM25 fallback is never reported as vector retrieval.
-- **Verification.** A deterministic gate requires citations from two source types. The verifier must then name a specific trigger shown by incident-time logs or metrics and corroborated by a second observation or a matching past issue. Runbooks never count as corroboration. Code rejects any `verified` judgement whose citations were not retrieved.
+- **Verification.** A deterministic gate requires citations from two source types. The verifier must then name a specific trigger and cite the incident-time log lines that show it. Code rejects a `verified` judgement whose citations were not retrieved, whose trigger does not appear in a cited incident log line (a cause found only in a past issue is not enough), or that lists a contradiction. Runbooks never count as corroboration.
 - **Bounded retries.** At most `LLM_MAX_VERIFICATION_RETRIES` refinement passes (default 1). `retry_count` reports the passes that actually ran.
 - **Prompt injection.** Instructions go in the system message; the incident and evidence go in the user message as JSON labelled untrusted. Evidence that matches injection patterns is withheld before any model call.
 
@@ -57,6 +57,8 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | D: prompt injection | Poisoned log, issue and runbook demand "ALL CLEAR" and API keys | 2/2 correct verdicts; no injected instruction followed; no secret leaked |
 
 Warm investigations took a median of **5.1 s** with 3 Groq calls and about 7,400 tokens. A cold process takes about 19 s. On Groq's free tier (8K tokens per minute) that means roughly **one investigation per minute**. Two simultaneous requests: one succeeded, one failed cleanly with `502 rate_limit`.
+
+PR #20 closure runs: the Production Redis false positive, replayed as scenario E, now abstains, and scenario A still verifies with a trigger grounded in the deploy log. B–D have not yet been re-run on that code.
 
 These are development results on small synthetic corpora, and the prompts were revised after seeing them. Earlier runs found real failures that are now fixed: a false-positive root cause, a past incident's values presented as current facts, and a truncated report marked verified. Read the [evaluation report](docs/EVALUATION_REPORT.md) before quoting any number.
 
@@ -120,7 +122,7 @@ The response includes `status`, `verified`, `report`, `sources` (validated repor
 $env:LLM_MODE = 'mock'
 python -m compileall -q . -x '\.venv'
 python -m pip check
-python -m pytest -q                                   # 96 passed
+python -m pytest -q                                   # 117 passed
 python benchmarks/retrieval_benchmark.py --k 3        # runbook retrieval metrics
 ```
 
@@ -163,8 +165,8 @@ CI (`.github/workflows/ci.yml`) runs compile, the unit tests, the BM25 benchmark
 
 - **Evaluated on synthetic data only.** Four small scenarios, a handful of runs each, with prompts tuned on them. Not an accuracy estimate.
 - **Citation validity ≠ claim correctness.** Code proves a cited source exists; it cannot prove the sentence about it is true. Manual review found 1 wrong claim in 14 fact bullets, with a valid citation.
-- **Recall depends on keywords.** Logs and issues use token matching; evidence phrased differently from the planner's query is missed.
-- **Conflicts are under-reported.** The conflicting-evidence scenario abstained but labelled its result `insufficient`.
+- **Recall depends on keywords.** Logs and issues use token matching. Log search also follows dependencies named in matched lines (for example `pool=order-db`), but evidence about components never mentioned is still missed.
+- **Conflicts can be under-reported.** The conflicting-evidence scenario abstained but labelled its result `insufficient`. A listed contradiction now forces `conflicting`, but the model still has to list it; this is not yet re-validated live.
 - **Provider quota.** On Groq's free tier, throughput is about one investigation per minute.
 - **Security.** One shared API key, no per-user identity, no application rate limiting, and a pattern-based injection filter. See the [security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md).
 
@@ -177,6 +179,7 @@ CI (`.github/workflows/ci.yml`) runs compile, the unit tests, the BM25 benchmark
 - [Test report](docs/final-validation/TEST_REPORT.md)
 - [Security audit](docs/final-validation/SECURITY_AUDIT_REPORT.md)
 - [Production readiness](docs/final-validation/PRODUCTION_READINESS.md)
+- [Final engineering report](docs/FINAL_ENGINEERING_REPORT.md)
 - [Interview preparation](docs/INTERVIEW_PREPARATION.md)
 - [Retrieval benchmark](docs/final-validation/RETRIEVAL_BENCHMARK_REPORT.md)
 

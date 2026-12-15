@@ -75,6 +75,10 @@ That the first version of the prompts was too lenient, and that you only find ou
 
 And because I tuned on those scenarios, I report the final numbers as development results, not as accuracy.
 
+## How do you stop a past incident's cause being reported as this one's?
+
+Citation checks alone can't: on Production the verifier said "Redis was OOM-killed", citing a real `connection refused` log line and a real past issue about an OOM kill, so every citation was valid. The fix (`grounding.py`) makes the verifier name its trigger and the incident log lines that show it. Code then requires at least half of the trigger's distinctive terms (not copied from the incident text, not stopwords or single digits) to appear in those retrieved log lines. A single shared word is not enough: "Redis cache crashed due to OOM" shares only "cache" with the symptom line and is rejected. "OOM" appears in no incident log line, so the claim is rejected. A deploy that cut `maximumPoolSize` passes because the deploy log line says so. It is a cheap, explainable check, not a proof: it shows the trigger was observed, not that it caused the incident.
+
 ## What trade-offs remain?
 
 - **Keyword retrieval** is fast, deterministic and explainable, but evidence phrased differently from the query is missed (healthy DB metrics were never retrieved in scenario A).

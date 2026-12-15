@@ -43,10 +43,10 @@ flowchart TD
 | Graph wiring | `graph/build_graph.py` | `START → planner → {logs, github, docs} → aggregator → verifier → (planner \| report) → END` |
 | State | `graph/state.py` | Incident, plan, three findings strings, verification fields, retry count, `retry_scheduled`, citation checks, LLM call count, and per-source `retrieval` metadata (merged with a reducer because the retrieval nodes write in parallel) |
 | Planner | `graph/nodes.py` | One Groq call that turns the incident into three keyword queries (service, error, resource and change-event terms). Falls back to incident keywords if the JSON is unusable |
-| Retrieval workers | `graph/nodes.py`, `mcp_servers/*.py` | Logs and issues: token match over `logs.jsonl` and `issues.json`. Runbooks: Chroma vector search bounded by `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS`, BM25 on timeout, error or missing index. Every evidence item carries a provenance tag such as `[log: file:line]`, `[issue: #N]` or `[runbook: file.md#heading]` |
+| Retrieval workers | `graph/nodes.py`, `mcp_servers/*.py` | Logs and issues: token match over `logs.jsonl` and `issues.json`; log search then follows dependency identifiers named in matched lines (`*-db`, `*-cache`, `*-lb`, `host=`, `pool=`, …) and appends up to 6 related lines under a labelled heading. Runbooks: Chroma vector search bounded by `RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS`, BM25 on timeout, error or missing index. Every evidence item carries a provenance tag such as `[log: file:line]`, `[issue: #N]` or `[runbook: file.md#heading]` |
 | Transport | `graph/nodes.py::_call_mcp_tool` | Locally: each tool runs as a FastMCP server over stdio and receives only retrieval settings, no credentials. On Vercel (`VERCEL` set): the same functions run in-process in worker threads, because serverless functions cannot keep stdio child processes |
 | Injection filter | `security.py::withhold_injection_lines` | Pattern-based. Withholds whole evidence items (lines, or runbook chunks) that address an AI system; keeps the identifier, drops the citation brackets so the item cannot be cited |
-| Verifier | `graph/nodes.py::verifier_node` | Deterministic gate first: at least two source types must carry citations, otherwise `insufficient` with no LLM call. Then one Groq call returns status, supporting citations, conflicts, missing evidence and diagnostics. Code accepts `verified` only if status is `supported` and the supporting citations exist in this investigation's evidence across at least two source types |
+| Verifier | `graph/nodes.py::verifier_node` | Deterministic gate first: at least two source types must carry citations, otherwise `insufficient` with no LLM call. Then one Groq call returns status, supporting citations, conflicts, missing evidence and diagnostics. Code accepts `verified` only if status is `supported`, no real contradiction is listed (any listed contradiction makes the status `conflicting`), the supporting citations exist in this investigation's evidence across at least two source types, and the named trigger is grounded: at least one distinctive trigger term appears in a cited, retrieved incident log line (`grounding.py`) |
 | Retry loop | `verifier_node` + `_route_after_verifier` | The verifier schedules a refinement pass only while `retry_count < LLM_MAX_VERIFICATION_RETRIES` (0–2, default 1) and appends its `missing_angle` to the queries. `retry_count` equals the retries that ran |
 | Report | `graph/nodes.py::report_node` | Verified: one Groq call with a facts / inference / remediation / uncertainty structure, then a deterministic citation check and truncation check. Unverified: deterministic text built from the verifier's conflicts, missing evidence and diagnostics, with no root-cause claim and no LLM call |
 | Citations | `citations.py` | Extracts and normalises citations (full-width brackets, grouped citations, issue numbers) and compares them with the identifiers retrieved in this investigation |
@@ -54,6 +54,8 @@ flowchart TD
 | Persistence | `memory.py` | Optional SQLite LangGraph checkpoints per `session_id`. Disabled on Vercel unless `INCIDENT_MEMORY_DB` is set |
 
 ## Why the verdict is computed in code
+
+Trigger grounding was added after Production verified "Redis was OOM-killed" when only a past issue mentioned an OOM kill and the incident's logs showed only `connection refused`. The citations were valid, so the error was in the judgement; a code check that the trigger appears in this incident's logs now blocks it.
 
 The model proposes, and code decides. A model may answer `"verified": true` while citing an identifier that was never retrieved, a single source type, or nothing at all. It may write a report that cites an invented line or stops mid-sentence. Each of those cases is caught by a deterministic check that needs no model call. The model's judgement is still needed for the parts code cannot check (does this evidence actually support this cause?), which is why the verifier prompt carries explicit rules on symptoms versus triggers, precedent versus observation, and quantities.
 
@@ -69,6 +71,7 @@ The model proposes, and code decides. A model may answer `"verified": true` whil
 | `sources` | Report citations that exist in the retrieved evidence |
 | `citations` | `cited`, `valid`, `invalid` and `validity` for the report |
 | `verifier_citations` | The same check applied to the verifier's supporting citations |
+| `trigger` | The verifier's claimed trigger, whether it is grounded in a cited incident log line, the matched terms, and the rejection reason |
 | `retrieved_sources` | Every citation the retrieval tools returned |
 | `retrieval` | Per source: `query`, `status` (ok / empty / failed), `mode` (keyword / vector / hybrid_rrf / bm25), `fallback`, `fallback_reason`, `withheld_items`, `citation_count`, `duration_ms` |
 | `conflicts`, `missing_evidence`, `next_diagnostics` | The verifier's lists (model-generated, labelled as such in the report) |

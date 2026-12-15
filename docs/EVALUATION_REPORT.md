@@ -78,6 +78,14 @@ The earlier runs in [`evaluation/results/development/`](../evaluation/results/de
 
 Because the prompts were revised after observing these scenarios, **the final results are development results, not a held-out score**. A credible accuracy estimate needs a separate, independently labelled set of real or realistic incidents.
 
+## Changes after these runs (pending live re-validation)
+
+Three fixes address weaknesses found here and on Production. They are covered by unit tests and by replaying the live cases offline, but not yet by new live runs, because the daily Groq quota was used up:
+
+- **Trigger grounding** (`grounding.py`): a verified result must name a trigger that appears in a cited incident log line. Replayed: Production's "Redis was OOM-killed" and scenario C's borrowed "PgBouncer pool too small" are rejected; scenario A's deploy cause and C's TCP-retransmit observation are accepted.
+- **Conflicts**: a listed contradiction makes the status `conflicting`, never `verified`. The verifier prompt now asks it to compare errors with the metrics for the same component.
+- **Log dependency expansion**: scenario A's log search now also returns the healthy `order-db` metrics, which the previous runs never retrieved.
+
 ## Known weaknesses
 
 - **Deployed run-to-run variance (2026-12-15).** The seed-corpus incident "Redis is down, auth-service connection refused" was run once on the Vercel Preview and once on Production, with identical code. Preview returned `insufficient_evidence` (no incident-time evidence of why Redis was down). Production returned `verified` with "Redis was OOM-killed, high confidence", a cause found only in past issue #45. The citation checks passed because both cited items were really retrieved; the error is in the judgement, not the provenance.

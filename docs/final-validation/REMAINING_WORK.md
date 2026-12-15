@@ -16,7 +16,7 @@ Current as of 2026-12-15. The detailed status is in [production readiness](PRODU
 
 ## Quality
 
-- The verifier can still adopt a past issue's cause as this incident's (seen once on Production); consider a deterministic rule that a `supported` verdict must cite an incident-time log line that shows the trigger, not only the symptom.
+- Implemented (pending live re-validation): trigger grounding, conflicts forcing `conflicting`, and dependency expansion in log search. Re-run the four scenarios and the Redis seed incident when Groq quota allows.
 - Conflicting evidence is under-reported: scenario C abstains but labels its result `insufficient`.
 - Retrieval recall depends on planner keywords (healthy DB metrics were never retrieved in scenario A). Consider service-scoped or time-window log retrieval.
 - Evaluate `reasoning_effort=low` for gpt-oss to cut tokens and latency.

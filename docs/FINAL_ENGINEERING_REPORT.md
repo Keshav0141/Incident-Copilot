@@ -1,6 +1,6 @@
 # Final engineering report
 
-Release closure: 2026-12-15. Repository `Keshav0141/Incident-Copilot`, Production `incident-copilot-kappa.vercel.app` (serves `master`).
+Release closure: 2026-12-15. Repository `Keshav0141/Incident-Copilot`. PR #20 was merged as `2fa3565`; Production `incident-copilot-kappa.vercel.app` serves that commit.
 
 Status labels: **DONE** (finished), **VALIDATED** (checked by the stated method), **PENDING** (possible, not yet done), **BLOCKED** (cannot be done without an external change), **REQUIRES USER APPROVAL**.
 
@@ -40,12 +40,12 @@ POST /investigate → planner (Groq) → {logs, issues, runbooks} in parallel �
 | Truncation detection and output budget | DONE | VALIDATED | — | VALIDATED (no truncation in closure runs; budget accepted by Groq) | — | — |
 | Prompt-injection withholding | DONE | VALIDATED | VALIDATED | VALIDATED (scenario D, 2/2, PR #18 code) | — | — |
 | Streamed body limit (413) | DONE | VALIDATED | — | — | VALIDATED | VALIDATED |
-| **PR #20:** trigger grounding (coverage rule) | DONE | VALIDATED (replayed live cases) | VALIDATED | VALIDATED on E and A | VALIDATED (`trigger` field served) | **PENDING (merge)** |
-| **PR #20:** conflicts force `conflicting` | DONE | VALIDATED | VALIDATED | **PENDING** (scenario C not re-run) | — | PENDING |
-| **PR #20:** log dependency expansion | DONE | VALIDATED | VALIDATED | VALIDATED (A retrieved the `order-db` metrics) | — | PENDING |
+| **PR #20:** trigger grounding (coverage rule) | DONE | VALIDATED (replayed live cases) | VALIDATED | VALIDATED on E and A | VALIDATED (`trigger` field served) | Deployed (`trigger` field served); live request **BLOCKED** by the Groq quota |
+| **PR #20:** conflicts force `conflicting` | DONE | VALIDATED | VALIDATED | **PENDING** (scenario C not re-run) | — | Deployed; not exercised live |
+| **PR #20:** log dependency expansion | DONE | VALIDATED | VALIDATED | VALIDATED (A retrieved the `order-db` metrics) | — | Deployed; not exercised live |
 | **PR #20:** corpus-specific vector cache | DONE | VALIDATED | — | Found by the live run, fixed afterwards | — | Not applicable (no Chroma on Vercel) |
 
-Not yet validated: B, C and D on the PR #20 code; five concurrent requests; P95 latency; live vector retrieval on a deployment; real incident data.
+Not yet validated: B, C and D on the PR #20 code, and a live Production investigation on the PR #20 code (both BLOCKED by the Groq quota until it resets); five concurrent requests; P95 latency; live vector retrieval on a deployment; real incident data.
 
 ## 4. Evaluation methodology
 
@@ -125,8 +125,8 @@ Details: `docs/final-validation/SECURITY_AUDIT_REPORT.md`.
 
 | Environment | Code | Status |
 |---|---|---|
-| Production | `master` @ `ff09b1b` (PR #18 and #19) | VALIDATED: health, docs, 401, 413, live Groq investigation |
-| Production with PR #20 | — | REQUIRES USER APPROVAL (merge), then PENDING validation |
+| Production (before PR #20) | `ff09b1b` | VALIDATED: health, docs, 401, 413, live Groq investigation |
+| Production (PR #20 merged) | `master` @ `2fa3565`, CI passed | VALIDATED: the Vercel deployment of the merge commit completed; `/health` 200, `/docs` 200, missing and wrong key 401, chunked 40 KB body 413, new `trigger` field served. **BLOCKED:** the authenticated live investigation returned `502 rate_limit` (Groq daily quota exhausted). This confirms a clean provider failure with no mock output, but not the new verification behaviour on Production |
 | Preview (PR #20 head) | `codex/production-hardening` | Build VALIDATED; `trigger` field served; reached with the Protection Bypass secret |
 
 ## 10. Reproduction

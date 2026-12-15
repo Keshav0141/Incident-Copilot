@@ -16,7 +16,8 @@ Current as of 2026-12-15. The detailed status is in [production readiness](PRODU
 
 ## Quality
 
-- Implemented (pending live re-validation): trigger grounding, conflicts forcing `conflicting`, and dependency expansion in log search. Re-run the four scenarios and the Redis seed incident when Groq quota allows.
+- PR #20 live closure runs: the Redis regression (E) abstained and scenario A verified with a grounded trigger. **Pending:** re-run B, C and D on the PR #20 code when the Groq quota resets (about 11 requests).
+- Production validation of PR #20 after merge (authenticated live request, `trigger` field present).
 - Conflicting evidence is under-reported: scenario C abstains but labels its result `insufficient`.
 - Retrieval recall depends on planner keywords (healthy DB metrics were never retrieved in scenario A). Consider service-scoped or time-window log retrieval.
 - Evaluate `reasoning_effort=low` for gpt-oss to cut tokens and latency.

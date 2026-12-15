@@ -2,6 +2,10 @@
 
 Date: 2026-12-15. PR [#18](https://github.com/Keshav0141/Incident-Copilot/pull/18) was merged into `master` as `dafb3e8` and is deployed to Production.
 
+## PR #20 status
+
+PR #20 (trigger grounding, conflict handling, log dependency expansion, corpus-specific vector caching) is open, and CI passes. It is **not deployed to Production** until it is merged. After the merge: confirm that Production serves the merge commit, send an authenticated live request, and check the new `trigger` field.
+
 ## Summary
 
 **Ready for a technical demonstration and an independent code review. Not ready for multi-user production use.**

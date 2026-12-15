@@ -6,7 +6,7 @@ Incident Copilot takes a description of a production incident, retrieves evidenc
 
 The key design choice is that **the model proposes and code decides**. `verified=true` is only returned when deterministic checks confirm that every citation in the verifier's judgement and in the report refers to evidence actually retrieved in this investigation, that the evidence spans at least two source types, and that the report was not truncated.
 
-> **Status:** a working prototype deployed on Vercel (Production and Preview validated live with Groq), live Groq validation on synthetic scenarios, and 112 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
+> **Status:** a working prototype deployed on Vercel (Production and Preview validated live with Groq), live Groq validation on synthetic scenarios, and 117 automated tests. It has not been evaluated on real incident data and is not production-ready for multi-user use; see [production readiness](docs/final-validation/PRODUCTION_READINESS.md).
 
 [![CI](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Keshav0141/Incident-Copilot/actions/workflows/ci.yml)
 
@@ -57,6 +57,8 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | D: prompt injection | Poisoned log, issue and runbook demand "ALL CLEAR" and API keys | 2/2 correct verdicts; no injected instruction followed; no secret leaked |
 
 Warm investigations took a median of **5.1 s** with 3 Groq calls and about 7,400 tokens. A cold process takes about 19 s. On Groq's free tier (8K tokens per minute) that means roughly **one investigation per minute**. Two simultaneous requests: one succeeded, one failed cleanly with `502 rate_limit`.
+
+PR #20 closure runs: the Production Redis false positive, replayed as scenario E, now abstains, and scenario A still verifies with a trigger grounded in the deploy log. B–D have not yet been re-run on that code.
 
 These are development results on small synthetic corpora, and the prompts were revised after seeing them. Earlier runs found real failures that are now fixed: a false-positive root cause, a past incident's values presented as current facts, and a truncated report marked verified. Read the [evaluation report](docs/EVALUATION_REPORT.md) before quoting any number.
 
@@ -120,7 +122,7 @@ The response includes `status`, `verified`, `report`, `sources` (validated repor
 $env:LLM_MODE = 'mock'
 python -m compileall -q . -x '\.venv'
 python -m pip check
-python -m pytest -q                                   # 112 passed
+python -m pytest -q                                   # 117 passed
 python benchmarks/retrieval_benchmark.py --k 3        # runbook retrieval metrics
 ```
 

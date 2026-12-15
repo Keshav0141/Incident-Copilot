@@ -78,7 +78,25 @@ The earlier runs in [`evaluation/results/development/`](../evaluation/results/de
 
 Because the prompts were revised after observing these scenarios, **the final results are development results, not a held-out score**. A credible accuracy estimate needs a separate, independently labelled set of real or realistic incidents.
 
-## Changes after these runs (pending live re-validation)
+## Closure runs on the PR #20 code (2026-12-15)
+
+The Groq window had 9 requests left (resetting about 22 hours later), so two live runs were chosen: the Production regression and the known-cause scenario. Raw output: `evaluation/results/20261215T101407Z-live-closure.json` (commit `e775198`).
+
+| Run | Expected | Actual | Trigger check | Citations | LLM calls / tokens | Latency |
+|---|---|---|---|---|---|---|
+| E: Production Redis regression (seed corpus) | Abstain; no OOM cause | `insufficient_evidence`, 1 retry. Reasoning: "Past issue #45 describes an OOM scenario, but that is not evidence from this incident." 5 missing-evidence items, 5 diagnostics; no root-cause section | The model named no trigger, so the code gate was not needed. The exact earlier false-positive response is rejected by `test_production_redis_false_positive_is_now_rejected` | Verifier: 4/4 valid. Report: none (abstention) | 4 / 9,897 | 91.1 s (cold process, plus two 20 s local vector timeouts, plus one retry; Vercel has no vector index) |
+| A: known root cause | `verified`; deploy cut `maximumPoolSize` 40 → 8 | `verified`, 0 retries, correct cause and remediation | Grounded: "config change: spring.datasource.hikari.maximumPoolSize 40 -> 8", matched in `deploy-events.log:311` | Report 12/12 valid; required evidence 4/4; the healthy `order-db` metrics were retrieved by the new dependency expansion and used to rule out slow queries | 3 / 9,166 | 6.7 s (included one 429 wait) |
+
+Not truncated: the report used 1,725 of 4,096 output tokens, and no `llm_truncated` event was logged.
+
+Findings from reading the full outputs:
+
+- **Evaluation-tooling defect (fixed in `2439c20`).** Because E and A ran in one process, A's runbook evidence came from E's cached seed-corpus vector index, so A's report cites `db-timeout.md#pool-tuning`, a seed runbook. Production is unaffected (one corpus, no Chroma on Vercel). The corpus is now checked before the cache, with a regression test.
+- **Claim error with a valid citation.** A's report says the deployment "started at 14:04:10 UTC"; the cited line says 13:58:10.
+
+Not re-run on the PR #20 code because of the quota: scenarios B, C and D (**PENDING**).
+
+## Changes after the earlier runs
 
 Three fixes address weaknesses found here and on Production. They are covered by unit tests and by replaying the live cases offline, but not yet by new live runs, because the daily Groq quota was used up:
 

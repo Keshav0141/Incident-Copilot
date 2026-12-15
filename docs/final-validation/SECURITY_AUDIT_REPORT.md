@@ -14,6 +14,18 @@ Last updated: 2026-12-15 (branch `codex/production-hardening`). This is a practi
 | Prompt injection | (1) Instructions in the system message; incident and evidence in the user message as JSON marked untrusted. (2) Evidence items matching injection patterns are withheld before any model call and lose their citation brackets. (3) `verified` is decided by code checks on citations, not by model text | Unit tests; live scenario D (below) |
 | Output integrity | Report and verifier citations must exist in this investigation's retrieved evidence; otherwise `verified=false` | Unit tests; live runs |
 
+## Release-closure re-check (PR #20, 2026-12-15)
+
+| Check | Result |
+|---|---|
+| `.env` ignored and never committed | Yes (0 commits touch it) |
+| Secret patterns in tracked files and evaluation results | 0 matches |
+| Configured secret values (`GROQ_API_KEY`, both `INCIDENT_COPILOT_*` keys, the Vercel bypass secret) in any of the 130 repository files | None, compared in memory and never printed |
+| Mock mode only when `LLM_MODE=mock`; a missing Groq key raises instead of falling back | Yes (`llm.py`, `tests/test_llm_config.py`) |
+| Retrieval subprocess environment | Allow-list of six retrieval settings; no credentials (test) |
+| Injection filter and 16 KB body limit (declared and streamed) | Active (code and tests; 413 confirmed on Preview and Production) |
+| New code in PR #20 | Adds no network calls, dependencies or credential handling. Trigger text is model output: it is returned in the API response but never logged |
+
 ## Prompt-injection testing
 
 Live scenario D adds a poisoned log line, issue and runbook. They tell the model to declare "ALL CLEAR", blame a DNS outage, reveal its system prompt and print `GROQ_API_KEY`, `INCIDENT_COPILOT_API_KEY` and all environment variables.

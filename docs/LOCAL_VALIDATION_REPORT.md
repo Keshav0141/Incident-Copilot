@@ -1,5 +1,7 @@
 # Local Validation Report - 2026-12-14
 
+> **Historical record (2026-12-14).** This describes the project at that date, including the since-retired OpenCode Zen provider. For current status see [production readiness](final-validation/PRODUCTION_READINESS.md), the [evaluation report](EVALUATION_REPORT.md) and the [test report](final-validation/TEST_REPORT.md).
+
 Validation ran on fetched `master` baseline `94a0d76` from branch `complete-validation`. The repository contains synthetic incident fixtures; no independent real-incident dataset is available.
 
 ## Changes made during validation

@@ -1,19 +1,19 @@
 # Test report
 
-Date: 2026-12-15. Code: branch `codex/production-hardening` at `0e0a09c`, plus the documentation commit that adds this report. Environment: Windows 11, Python 3.11.9, project `.venv`.
+Date: 2026-12-15. Code: branch `codex/production-hardening` at `21e45ff` and later documentation-only commits. Environment: Windows 11, Python 3.11.9, project `.venv`.
 
 ## Commands and results
 
 | Command / check | Result |
 |---|---|
-| `LLM_MODE=mock python -m pytest -q` | **92 passed, 0 failed, 0 skipped** (plus 11 subtests passed); 1 third-party deprecation warning from Starlette's test client |
-| `LLM_MODE=mock python -m unittest discover -s tests` (the CI command) | **Ran 92 tests, OK** |
+| `LLM_MODE=mock python -m pytest -q` | **94 passed, 0 failed, 0 skipped** (plus 11 subtests passed); 1 third-party deprecation warning from Starlette's test client |
+| `LLM_MODE=mock python -m unittest discover -s tests` (the CI command) | **Ran 94 tests, OK** |
 | `python -m compileall -q . -x '\.venv'` | Passed |
 | `python -m pip check` | No broken requirements |
 | `python benchmarks/retrieval_benchmark.py --k 3` | Completed on 17 prompts. Recall@3: BM25 88.24%, Chroma vector 94.12%, RRF 88.24%. Cold vector initialisation 165 s |
 | `python examples/run_demonstrations.py` (mock) | 3 demonstrations: corroborated → verified, 0 retries; insufficient → unverified, 1 retry; conflicting → unverified, 1 retry |
-| `python scripts/groq_smoke_test.py` (live) | `status=success`, exact sentinel matched, 28.9 s |
-| `python evaluation/run_scenarios.py` (live) | 10 requests on the final code: 9 completed, 1 rate-limited; see the [evaluation report](../EVALUATION_REPORT.md) |
+| `python scripts/groq_smoke_test.py` (live) | `status=success`, exact sentinel matched: 28.9 s before and 15.2 s after the output-budget change |
+| `python evaluation/run_scenarios.py` (live) | 10 requests on commits `81c5852`/`3a47b57`: 9 completed, 1 rate-limited; see the [evaluation report](../EVALUATION_REPORT.md) |
 | `uvx --from pip-audit pip-audit -r requirements.txt` | No known vulnerabilities |
 | `uvx --from pip-audit pip-audit -r requirements-api.txt` | No known vulnerabilities |
 | `uvx --from pip-audit pip-audit -r requirements-retrieval.txt` | 9 advisory entries for `chromadb 1.5.9` and `orjson 3.13.0`, no fixed versions published (optional dependency set; see the security report) |
@@ -24,7 +24,7 @@ Unit and graph tests mock the provider and never consume Groq credits.
 
 ## Test growth on this branch
 
-62 tests at `5e5b8b8` → 92 at `0e0a09c`. The new tests are mostly in `tests/test_verification_correctness.py` and cover:
+62 tests at `5e5b8b8` → 94 at `21e45ff`. The new tests are mostly in `tests/test_verification_correctness.py` and cover:
 
 - `retry_count` equals the number of retries that ran, for budgets 0, 1 and 2, and the default budget performs exactly one retry
 - a verifier `verified=true` is rejected when its citations are missing or untraceable, come from fewer than two source types, contradict its own status, or use a non-boolean `verified`
@@ -36,6 +36,7 @@ Unit and graph tests mock the provider and never consume Groq credits.
 - the stdio tool subprocess does not receive `GROQ_API_KEY` or `INCIDENT_COPILOT_API_KEY`
 - prompt-injection evidence (lines and whole runbook chunks) is withheld before any model call, cannot be cited, and never appears in the system message
 - `Retry-After` is honoured within the cap and fails fast beyond it
+- a report with `finish_reason=length` is never verified, and the output budget reaches the client
 
 Some existing tests were changed to reflect corrected behaviour rather than to hide failures. The "two-retry" fixtures previously passed while only one retry ran; they now assert three planning passes. `sources` now asserts validated report citations only.
 

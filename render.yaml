@@ -8,9 +8,13 @@ services:
       - key: INCIDENT_COPILOT_API_KEY
         generateValue: true
       - key: LLM_PROVIDER
-        value: zen
+        value: groq
+      - key: LLM_MODE
+        value: live
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
       - key: INCIDENT_MEMORY_DB
         value: /var/data/checkpoints.sqlite3
       - key: INVESTIGATION_TIMEOUT_SECONDS

@@ -6,6 +6,7 @@ remain under test.
 """
 
 import json
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -63,6 +64,9 @@ class _Response:
 
 class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.retry_env = patch.dict(os.environ, {"LLM_MAX_VERIFICATION_RETRIES": "2"})
+        self.retry_env.start()
+        self.addCleanup(self.retry_env.stop)
         self.llm = ScriptedLLM()
         self.llm_patch = patch("graph.nodes.get_llm", return_value=self.llm)
         self.llm_patch.start()

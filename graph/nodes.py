@@ -15,6 +15,15 @@ from security import corroborating_source_types, format_untrusted_evidence
 
 metrics_logger = logging.getLogger("incident_copilot.metrics")
 
+
+def _node_complete(name: str, started: float, **fields) -> None:
+    metrics_logger.info(
+        "node_complete node=%s duration_ms=%.2f %s",
+        name,
+        (time.perf_counter() - started) * 1000,
+        " ".join(f"{key}={value}" for key, value in fields.items()),
+    )
+
 # ---- helpers ----
 
 def _extract_json(text: str) -> dict:
@@ -53,7 +62,16 @@ async def _call_mcp_tool(server_file: str, query: str, extra_kwargs: dict | None
             return search_issues(query)
         if server_file == "docs_server.py":
             from mcp_servers.docs_server import _hybrid_search
-            return await asyncio.to_thread(_hybrid_search, query, extra_kwargs.get("k", 3))
+            from mcp_servers.docs_server import _keyword_search
+            k = extra_kwargs.get("k", 3)
+            timeout = float(os.getenv("RUNBOOK_RETRIEVAL_TIMEOUT_SECONDS", "20"))
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(_hybrid_search, query, k), timeout=timeout
+                )
+            except asyncio.TimeoutError:
+                metrics_logger.warning("runbook_retrieval_timeout fallback=bm25")
+                return await asyncio.to_thread(_keyword_search, query, k)
 
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -117,6 +135,7 @@ async def _call_mcp_tool(server_file: str, query: str, extra_kwargs: dict | None
 
 def planner_node(state: AgentState) -> dict:
     """Produce a structured plan (sub-queries for logs, github, docs)."""
+    started = time.perf_counter()
     incident = state.get("incident_description", "")
     retry = state.get("retry_count", 0)
     existing_plan = state.get("plan", {})
@@ -165,6 +184,7 @@ Guidelines:
         if k in parsed and not isinstance(parsed[k], str):
             parsed[k] = str(parsed[k])
 
+    _node_complete("planner", started, llm_calls=1, retry_count=retry)
     return {"plan": parsed}
 
 
@@ -233,6 +253,7 @@ def aggregator_node(state: AgentState) -> dict:
 
 def verifier_node(state: AgentState) -> dict:
     """Check if aggregated evidence supports a root cause with >=2 independent sources."""
+    started = time.perf_counter()
     log_f = state.get("log_findings", "")
     issue_f = state.get("issue_findings", "")
     doc_f = state.get("doc_findings", "")
@@ -243,6 +264,7 @@ def verifier_node(state: AgentState) -> dict:
 
     # Fail closed unless at least two source types carry explicit provenance citations.
     if len(cited_sources) < 2:
+        _node_complete("verifier", started, llm_calls=0, verified=False, retry_count=min(retry_count + 1, 2))
         return {
             "verified": False,
             "verifier_reasoning": (
@@ -304,6 +326,7 @@ Rules:
         # Generic refinement when model didn't supply a missing_angle
         retry_count += 1
 
+    _node_complete("verifier", started, llm_calls=1, verified=verified, retry_count=retry_count)
     return {
         "verified": verified,
         "verifier_reasoning": reasoning,
@@ -314,6 +337,7 @@ Rules:
 
 def report_node(state: AgentState) -> dict:
     """Produce the final root-cause report with citations."""
+    started = time.perf_counter()
     incident = state.get("incident_description", "")
     log_f = state.get("log_findings", "")
     issue_f = state.get("issue_findings", "")
@@ -324,6 +348,7 @@ def report_node(state: AgentState) -> dict:
     if not verified:
         # Do not ask an LLM to invent a root cause when the evidence gate failed.
         available_sources = corroborating_source_types(log_f, issue_f, doc_f)
+        _node_complete("report", started, llm_calls=0, verified=False)
         return {
             "final_report": (
                 "## Investigation status\n"
@@ -366,4 +391,5 @@ Output markdown only (no JSON).
 
     llm = get_llm()
     report = invoke_llm(llm, prompt)
+    _node_complete("report", started, llm_calls=1, verified=True)
     return {"final_report": report}

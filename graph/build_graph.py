@@ -1,5 +1,6 @@
 """Wires the LangGraph StateGraph for Incident Copilot."""
 
+import os
 from typing import Literal
 
 from langgraph.graph import StateGraph, START, END
@@ -19,7 +20,11 @@ from graph.state import AgentState
 def _route_after_verifier(state: AgentState) -> Literal["planner", "report"]:
     verified = state.get("verified", False)
     retry_count = state.get("retry_count", 0)
-    if not verified and retry_count < 2:
+    # Live provider calls are comparatively expensive. One evidence-refinement
+    # retry is sufficient in live mode; deterministic mock tests retain the
+    # historical two-retry behavior.
+    max_retries = max(0, min(int(os.getenv("LLM_MAX_VERIFICATION_RETRIES", "1")), 2))
+    if not verified and retry_count < max_retries:
         # Loop back to planner for a refined attempt. Retry count is already
         # incremented in verifier_node; this branch will re-enter planning.
         # To avoid an infinite retry loop without progress, the verifier

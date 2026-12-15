@@ -1,0 +1,214 @@
+{
+  "generated_at": "2026-12-15T07:18:13+00:00",
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "settings": {
+    "runtime_path": "in-process FastAPI via httpx, VERCEL=1 (serverless retrieval path)",
+    "scenarios": [
+      "a"
+    ],
+    "repeat": 1,
+    "concurrency": 1,
+    "pause_seconds": 0.0,
+    "LLM_MAX_VERIFICATION_RETRIES": "1",
+    "LLM_REQUEST_TIMEOUT_SECONDS": "30",
+    "LLM_MAX_ATTEMPTS": "3",
+    "INVESTIGATION_TIMEOUT_SECONDS": "120"
+  },
+  "summary": {
+    "requests": 1,
+    "http_200": 1,
+    "http_errors": {},
+    "wall_ms": {
+      "n": 1,
+      "mean": 16559.86,
+      "median": 16559.86,
+      "min": 16559.86,
+      "max": 16559.86
+    },
+    "wall_ms_successful": {
+      "n": 1,
+      "mean": 16559.86,
+      "median": 16559.86,
+      "min": 16559.86,
+      "max": 16559.86
+    },
+    "llm_call_ms": {
+      "n": 3,
+      "mean": 1284.07,
+      "median": 1385.87,
+      "min": 1068.71,
+      "max": 1397.64
+    },
+    "tokens_per_request": {
+      "n": 1,
+      "mean": 5532,
+      "median": 5532,
+      "min": 5532,
+      "max": 5532
+    },
+    "provider_retries": 0,
+    "process_elapsed_ms": 16563.83
+  },
+  "runs": [
+    {
+      "scenario": "a_known_root_cause",
+      "run": "a-1-1",
+      "http_status": 200,
+      "wall_ms": 16559.86,
+      "status": "verified",
+      "verified": true,
+      "retry_count": 0,
+      "llm_calls_reported": 3,
+      "api_duration_ms": 16495.39,
+      "retrieval": {
+        "runbooks": {
+          "query": "order-api 503 latency troubleshooting",
+          "status": "ok",
+          "citation_count": 2,
+          "duration_ms": 1419.76,
+          "mode": "bm25",
+          "fallback": true,
+          "fallback_reason": "vector_unavailable"
+        },
+        "issues": {
+          "query": "order-api 503 latency spike",
+          "status": "ok",
+          "citation_count": 5,
+          "duration_ms": 35.56,
+          "mode": "keyword",
+          "fallback": false
+        },
+        "logs": {
+          "query": "503 timeout latency",
+          "status": "ok",
+          "citation_count": 4,
+          "duration_ms": 30.94,
+          "mode": "keyword",
+          "fallback": false
+        }
+      },
+      "retrieved_sources": [
+        "[log: service-auth.log:4410]",
+        "[log: metrics-order-api.log:1201]",
+        "[log: metrics-order-api.log:1215]",
+        "[log: service-order-api.log:20470]",
+        "[issue: #301]",
+        "[issue: #288]",
+        "[issue: #305]",
+        "[issue: #276]",
+        "[issue: #290]",
+        "[runbook: connection-pool-exhaustion.md#symptoms]",
+        "[runbook: smtp-delivery-failures.md#remediation]"
+      ],
+      "citations": {
+        "cited": [
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: service-order-api.log:20470]",
+          "[runbook: connection-pool-exhaustion.md#symptoms]",
+          "[issue: #301]"
+        ],
+        "valid": [
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: service-order-api.log:20470]",
+          "[runbook: connection-pool-exhaustion.md#symptoms]",
+          "[issue: #301]"
+        ],
+        "invalid": [],
+        "validity": 1.0
+      },
+      "conflicts": [],
+      "missing_evidence": [
+        "HikariCP logs indicating 'Connection is not available, request timed out' and metrics of pool usage (active, waiting, total)."
+      ],
+      "next_diagnostics": [
+        "Check HikariCP pool metrics (active, waiting, total) around 14:05 UTC to confirm exhaustion.",
+        "Verify current maximumPoolSize setting in application configuration.",
+        "Inspect database connection pool logs for timeout entries.",
+        "Check order-db CPU and query latency metrics to rule out concurrent CPU saturation."
+      ],
+      "verifier_reasoning": "Logs show 503 responses due to database connection wait and a sharp rise in p99 latency; issue #301 documents the same latency spike caused by reducing HikariCP pool size, and the runbook describes identical symptoms. No evidence contradicts this mechanism.",
+      "report": "## Root cause summary  \nThe order‑api latency spike and 503 responses were caused by exhaustion of the HikariCP connection pool, most likely due to a recent reduction of `maximumPoolSize`.  \nConfidence: **high** – the observed metrics, logs, and matching past issue all point to this mechanism.  \n\n## Observed facts  \n- At 14:04 UTC the p99 latency for `/api/orders` was 188 ms with an error rate of 0.1 %[log: metrics-order-api.log:1201].  \n- At 14:06 UTC the p99 latency jumped to 4 120 ms and the error rate rose to 6.8 %[log: metrics-order-api.log:1215].  \n- A 503 response was logged at 14:06:40 UTC with the message “database connection wait exceeded request budget”[log: service-order-api.log:20470].  \n- The runbook for connection‑pool exhaustion lists the same symptom: “Requests wait for a database connection … latency rises sharply while throughput stays roughly flat, and callers may receive 503 responses”[runbook: connection-pool-exhaustion.md#symptoms].  \n- Issue #301 documents a latency spike after the HikariCP `maximumPoolSize` was lowered from 40 to 10, with the same pattern of high p99 latency and 503 errors[issue: #301].  \n\n## Inference  \n- The sharp rise in p99 latency coincides with the first 503 log, indicating that requests were blocked waiting for a DB connection[log: metrics-order-api.log:1215][log: service-order-api.log:20470].  \n- The runbook confirms that such blocking is characteristic of connection‑pool exhaustion[runbook: connection-pool-exhaustion.md#symptoms].  \n- Issue #301 shows that a reduction in `maximumPoolSize` caused an identical latency spike, suggesting the same configuration change is responsible for this incident[issue: #301].  \n\n## Suggested remediation  \n1. **Restore the HikariCP `maximumPoolSize` to the previous value (e.g., 40)** and verify that p99 latency returns to baseline.  \n2. **Add an alert on `hikaricp_connections_pending > 10` for 5 minutes** to detect future pool exhaustion early, following the resolution in issue #301.  \n3. **Review recent deployment or configuration changes** to confirm that the pool size was indeed reduced; if not, investigate other sources of connection starvation.  \n\n## Residual uncertainty  \n- The evidence does not directly show a configuration change to `maximumPoolSize`; it only indicates the symptom and matches a past incident.  \n- It is not proven that no other concurrent issue (e.g., CPU saturation, missing index) contributed to the connection wait.  \n- The logs do not contain HikariCP internal messages (“Connection is not available, request timed out”), so the exact cause of the wait remains inferred rather than explicitly logged.",
+      "score": {
+        "status": "verified",
+        "status_expected": "verified",
+        "status_match": true,
+        "status_acceptable": true,
+        "verified_correct": true,
+        "citation_validity": 1.0,
+        "invalid_citations": [],
+        "asserted_root_cause": true,
+        "distractors_cited": [],
+        "root_cause_match": false,
+        "remediation_match": true,
+        "required_evidence_recall": 0.25,
+        "required_evidence_missing": [
+          "[log: deploy-events.log:311]",
+          "[log: service-order-api.log:20455]",
+          "[log: metrics-order-api.log:1216]"
+        ],
+        "runbook_cited": true,
+        "fact_bullets": 5,
+        "fact_bullets_with_citation": 5
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            9249.17
+          ],
+          "verifier": [
+            1393.16
+          ],
+          "report": [
+            1407.85
+          ]
+        },
+        "retrieval_ms": {
+          "issues": [
+            35.56
+          ],
+          "logs": [
+            30.94
+          ],
+          "runbooks": [
+            1419.76
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 1068.71,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "331",
+            "output_tokens": "501",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1385.87,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1442",
+            "output_tokens": "832",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1397.64,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1502",
+            "output_tokens": "924",
+            "error_class": null
+          }
+        ],
+        "llm_total_tokens": 5532,
+        "provider_retries": 0,
+        "provider_retry_classes": []
+      },
+      "batch": 1,
+      "concurrency": 1
+    }
+  ]
+}

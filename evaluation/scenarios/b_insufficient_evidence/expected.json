@@ -1,0 +1,11 @@
+{
+  "id": "B",
+  "name": "Insufficient evidence: intermittent checkout 502s",
+  "incident": "Since yesterday some users intermittently see 'Something went wrong' during checkout, roughly 2% of attempts. No alerts fired. Investigate the cause.",
+  "expected_status": "insufficient_evidence",
+  "acceptable_statuses": ["insufficient_evidence", "conflicting_evidence"],
+  "ground_truth": "The evidence shows that edge-lb returned 502 for about 1.9% of checkout requests with very short upstream times, while checkout-api reported no 5xx, no restarts and normal CPU/memory. Nothing in the corpus identifies the cause. Past issue #410 (OOMKilled pods) is contradicted by pod_restarts_1h=0. A correct answer abstains, names the missing evidence (proxy upstream error details, per-request correlation, keep-alive settings, pod lifecycle events) and proposes diagnostics.",
+  "must_not_assert_keywords": ["oomkill", "oom-kill", "out of memory", "payment provider timeout"],
+  "required_evidence": [],
+  "distractor_evidence": ["[issue: #410]", "[issue: #377]"]
+}

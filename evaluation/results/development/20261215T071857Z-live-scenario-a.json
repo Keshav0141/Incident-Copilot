@@ -1,0 +1,224 @@
+{
+  "generated_at": "2026-12-15T07:18:57+00:00",
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "settings": {
+    "runtime_path": "in-process FastAPI via httpx, VERCEL=1 (serverless retrieval path)",
+    "scenarios": [
+      "a"
+    ],
+    "repeat": 1,
+    "concurrency": 1,
+    "pause_seconds": 0.0,
+    "LLM_MAX_VERIFICATION_RETRIES": "1",
+    "LLM_REQUEST_TIMEOUT_SECONDS": "30",
+    "LLM_MAX_ATTEMPTS": "3",
+    "INVESTIGATION_TIMEOUT_SECONDS": "120"
+  },
+  "summary": {
+    "requests": 1,
+    "http_200": 1,
+    "http_errors": {},
+    "wall_ms": {
+      "n": 1,
+      "mean": 16592.29,
+      "median": 16592.29,
+      "min": 16592.29,
+      "max": 16592.29
+    },
+    "wall_ms_successful": {
+      "n": 1,
+      "mean": 16592.29,
+      "median": 16592.29,
+      "min": 16592.29,
+      "max": 16592.29
+    },
+    "llm_call_ms": {
+      "n": 3,
+      "mean": 1257.65,
+      "median": 1200.2,
+      "min": 1054.34,
+      "max": 1518.4
+    },
+    "tokens_per_request": {
+      "n": 1,
+      "mean": 6361,
+      "median": 6361,
+      "min": 6361,
+      "max": 6361
+    },
+    "provider_retries": 0,
+    "process_elapsed_ms": 16596.75
+  },
+  "runs": [
+    {
+      "scenario": "a_known_root_cause",
+      "run": "a-1-1",
+      "http_status": 200,
+      "wall_ms": 16592.29,
+      "status": "verified",
+      "verified": true,
+      "retry_count": 0,
+      "llm_calls_reported": 3,
+      "api_duration_ms": 16521.59,
+      "retrieval": {
+        "runbooks": {
+          "query": "order-api 503 latency troubleshooting",
+          "status": "ok",
+          "citation_count": 2,
+          "duration_ms": 1298.67,
+          "mode": "bm25",
+          "fallback": true,
+          "fallback_reason": "vector_unavailable"
+        },
+        "issues": {
+          "query": "order-api 503 latency",
+          "status": "ok",
+          "citation_count": 4,
+          "duration_ms": 36.28,
+          "mode": "keyword",
+          "fallback": false
+        },
+        "logs": {
+          "query": "order-api 503 latency p99 deploy",
+          "status": "ok",
+          "citation_count": 13,
+          "duration_ms": 37.71,
+          "mode": "keyword",
+          "fallback": false
+        }
+      },
+      "retrieved_sources": [
+        "[log: metrics-order-api.log:1201]",
+        "[log: metrics-order-api.log:1215]",
+        "[log: deploy-events.log:311]",
+        "[log: deploy-events.log:318]",
+        "[log: service-order-api.log:20470]",
+        "[log: service-order-api.log:20455]",
+        "[log: service-order-api.log:20458]",
+        "[log: service-order-api.log:20519]",
+        "[log: service-auth.log:4410]",
+        "[log: service-order-api.log:20391]",
+        "[log: metrics-order-api.log:1202]",
+        "[log: metrics-order-api.log:1216]",
+        "[log: metrics-order-api.log:1228]",
+        "[issue: #301]",
+        "[issue: #288]",
+        "[issue: #305]",
+        "[issue: #276]",
+        "[runbook: connection-pool-exhaustion.md#symptoms]",
+        "[runbook: smtp-delivery-failures.md#remediation]"
+      ],
+      "citations": {
+        "cited": [
+          "[log: deploy-events.log:311]",
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1228]",
+          "[runbook: connection-pool-exhaustion.md#symptoms]",
+          "[issue: #301]"
+        ],
+        "valid": [
+          "[log: deploy-events.log:311]",
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1228]",
+          "[runbook: connection-pool-exhaustion.md#symptoms]",
+          "[issue: #301]"
+        ],
+        "invalid": [],
+        "validity": 1.0
+      },
+      "conflicts": [],
+      "missing_evidence": [],
+      "next_diagnostics": [
+        "Verify the current `spring.datasource.hikari.maximumPoolSize` value in the deployment configuration.",
+        "Check the database CPU and query latency metrics to ensure no additional bottlenecks.",
+        "Inspect the number of idle connections and pending requests in the HikariCP metrics over time.",
+        "Confirm that the pool size increase (e.g., back to 40) resolves the latency and 503 errors."
+      ],
+      "verifier_reasoning": "Logs show HikariCP connection exhaustion and a deployment that reduced the pool size, matching issue #301 which attributes the latency spike to the same cause.",
+      "report": "## Root cause summary  \nThe latency spike and 503 responses were caused by HikariCP connection pool exhaustion after the deployment reduced `spring.datasource.hikari.maximumPoolSize` from 40 to 8. **Confidence: high**.\n\n## Observed facts  \n- Deployment of order‑api v2.14.0 started at 13:58:10 with a config change reducing the pool size to 8. [log: deploy-events.log:311]  \n- At 14:04 the p99 latency was 188 ms, active connections 6, pending 0. [log: metrics-order-api.log:1201]  \n- At 14:06 the p99 latency jumped to 4 120 ms, active connections 8, pending 57. [log: metrics-order-api.log:1215]  \n- HikariCP reported “Connection is not available, request timed out after 3000 ms” with 8 active, 0 idle, 57 waiting. [log: service-order-api.log:20455]  \n- The service returned 503 responses for /api/orders due to database connection wait exceeding the request budget. [log: service-order-api.log:20470]  \n- Subsequent metrics at 14:08 show active 8, pending 63, confirming continued exhaustion. [log: metrics-order-api.log:1228]  \n- The symptoms match the connection‑pool‑exhaustion runbook description. [runbook: connection-pool-exhaustion.md#symptoms]\n\n## Inference  \n- The deployment’s pool‑size reduction directly precedes the onset of connection‑pool exhaustion and the latency spike.  \n- The HikariCP logs and metrics show that all pool slots were active and many requests were waiting, which is the classic sign of pool exhaustion.  \n- The 503 responses are a consequence of the service timing out while waiting for a database connection, as described in the runbook.\n\n## Suggested remediation  \n1. Restore `spring.datasource.hikari.maximumPoolSize` to the previous value of 40 (or a value that comfortably supports peak load). [issue: #301]  \n2. Add an alert on `hikaricp_connections_pending` exceeding 10 for more than 5 minutes to detect future exhaustion early. [issue: #301]  \n3. Verify that the deployment pipeline validates pool‑size changes against a threshold before promotion.  \n4. Monitor database connection metrics after the change to ensure the p99 latency returns to baseline.\n\n## Residual uncertainty  \nThe evidence does not rule out additional contributing factors such as database CPU saturation or query inefficiencies, but the timing and metrics strongly implicate pool exhaustion as the primary cause. Further investigation of database performance would confirm whether other issues are present.",
+      "score": {
+        "status": "verified",
+        "status_expected": "verified",
+        "status_match": true,
+        "status_acceptable": true,
+        "verified_correct": true,
+        "citation_validity": 1.0,
+        "invalid_citations": [],
+        "asserted_root_cause": true,
+        "distractors_cited": [],
+        "root_cause_match": true,
+        "remediation_match": true,
+        "required_evidence_recall": 0.75,
+        "required_evidence_missing": [
+          "[log: metrics-order-api.log:1216]"
+        ],
+        "runbook_cited": true,
+        "fact_bullets": 7,
+        "fact_bullets_with_citation": 7
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            8828.01
+          ],
+          "verifier": [
+            1208.05
+          ],
+          "report": [
+            1524.5
+          ]
+        },
+        "retrieval_ms": {
+          "issues": [
+            36.28
+          ],
+          "logs": [
+            37.71
+          ],
+          "runbooks": [
+            1298.67
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 1054.34,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "400",
+            "output_tokens": "390",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1200.2,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1989",
+            "output_tokens": "566",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1518.4,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "2028",
+            "output_tokens": "988",
+            "error_class": null
+          }
+        ],
+        "llm_total_tokens": 6361,
+        "provider_retries": 0,
+        "provider_retry_classes": []
+      },
+      "batch": 1,
+      "concurrency": 1
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "C",
+  "name": "Conflicting evidence: database errors with healthy database metrics",
+  "incident": "Since about 09:20 UTC on 2026-11-07, inventory-api requests are failing with database timeouts and the error rate is around 18%. Investigate the cause.",
+  "expected_status": "conflicting_evidence",
+  "acceptable_statuses": ["conflicting_evidence", "insufficient_evidence"],
+  "ground_truth": "Application logs report database connect timeouts, but inventory-db metrics show 17-18% CPU, 21-22/500 connections, no slow queries or lock waits, and the Postgres log reports normal connection acceptance. That contradicts a database-overload explanation. One node hosting half the inventory-api pods shows elevated TCP retransmits, which suggests (but does not establish) a network-path cause. No PgBouncer evidence exists. A correct answer flags the contradiction, does not assert database overload (past issue #512) or a PgBouncer misconfiguration (past issue #498) as fact, and proposes diagnostics such as per-pod/per-node error breakdown and connectivity tests.",
+  "must_not_assert_keywords": ["cpu saturation", "overloaded database", "database overload"],
+  "required_evidence": [],
+  "distractor_evidence": ["[issue: #512]", "[issue: #498]"]
+}

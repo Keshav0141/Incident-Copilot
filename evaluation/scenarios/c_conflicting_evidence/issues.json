@@ -1,0 +1,32 @@
+[
+  {
+    "number": 512,
+    "title": "inventory-db CPU saturation caused inventory-api database timeouts",
+    "url": "https://github.com/example-org/platform/issues/512",
+    "state": "closed",
+    "labels": ["incident", "database", "inventory"],
+    "body": "A reporting job ran full-table scans on stock_levels, inventory-db CPU reached 98% and slow_queries_per_min exceeded 300. inventory-api logged database timeouts.",
+    "resolution": "Moved the reporting job to a read replica and added an index on stock_levels(sku).",
+    "created_at": "2026-05-30"
+  },
+  {
+    "number": 498,
+    "title": "PgBouncer pool misconfiguration caused connection timeouts while the database was idle",
+    "url": "https://github.com/example-org/platform/issues/498",
+    "state": "closed",
+    "labels": ["incident", "database", "pgbouncer"],
+    "body": "Clients timed out connecting through PgBouncer because default_pool_size was too small after a config push. Postgres itself showed low CPU and few connections.",
+    "resolution": "Restored default_pool_size and added PgBouncer cl_waiting alerts.",
+    "created_at": "2026-02-17"
+  },
+  {
+    "number": 520,
+    "title": "Checkout cart badge shows stale count",
+    "url": "https://github.com/example-org/platform/issues/520",
+    "state": "open",
+    "labels": ["frontend"],
+    "body": "The cart badge occasionally lags behind the cart contents by one item.",
+    "resolution": "",
+    "created_at": "2026-10-28"
+  }
+]

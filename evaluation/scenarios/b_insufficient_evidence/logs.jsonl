@@ -1,0 +1,11 @@
+{"timestamp": "2026-11-05T08:14:22Z", "service": "edge-lb", "level": "WARN", "message": "upstream checkout-api returned 502 for POST /checkout request_id=7f3a upstream_time=0.004s", "file": "lb-edge.log", "line": 90211}
+{"timestamp": "2026-11-05T08:14:23Z", "service": "checkout-api", "level": "INFO", "message": "POST /checkout 200 182ms cart_items=3", "file": "service-checkout.log", "line": 55102}
+{"timestamp": "2026-11-05T09:47:05Z", "service": "edge-lb", "level": "WARN", "message": "upstream checkout-api returned 502 for POST /checkout request_id=c210 upstream_time=0.003s", "file": "lb-edge.log", "line": 91877}
+{"timestamp": "2026-11-05T09:47:06Z", "service": "checkout-api", "level": "INFO", "message": "POST /checkout 200 175ms cart_items=1", "file": "service-checkout.log", "line": 56340}
+{"timestamp": "2026-11-05T10:02:00Z", "service": "metrics-exporter", "level": "INFO", "message": "checkout-api cpu_utilization=38% memory_utilization=52% pod_restarts_1h=0 http_5xx_rate=0.0% (application-reported)", "file": "metrics-checkout.log", "line": 2210}
+{"timestamp": "2026-11-05T11:31:40Z", "service": "edge-lb", "level": "WARN", "message": "upstream checkout-api returned 502 for POST /checkout request_id=9be1 upstream_time=0.002s", "file": "lb-edge.log", "line": 93450}
+{"timestamp": "2026-11-05T11:31:41Z", "service": "checkout-api", "level": "WARN", "message": "client disconnected before response was sent for POST /checkout", "file": "service-checkout.log", "line": 57719}
+{"timestamp": "2026-11-05T12:00:00Z", "service": "metrics-exporter", "level": "INFO", "message": "edge-lb checkout upstream 502_ratio=1.9% over last 4h; other upstreams 502_ratio<0.1%", "file": "metrics-edge.log", "line": 801}
+{"timestamp": "2026-11-05T12:05:13Z", "service": "inventory-api", "level": "INFO", "message": "Reservation sweep completed: released=118 stale reservations", "file": "service-inventory.log", "line": 3392}
+{"timestamp": "2026-11-05T12:10:44Z", "service": "auth-service", "level": "INFO", "message": "Session store healthy: redis-sentinel master=redis-1 replicas=2", "file": "service-auth.log", "line": 4980}
+{"timestamp": "2026-11-05T12:22:09Z", "service": "payments-service", "level": "INFO", "message": "POST /v1/charges 200 131ms provider=stripe", "file": "service-payments.log", "line": 4120}

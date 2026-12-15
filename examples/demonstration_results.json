@@ -15,24 +15,24 @@
     "scenario": "insufficient",
     "incident": "A service appears slower than usual, with no matching error details.",
     "verified": false,
-    "retry_count": 2,
+    "retry_count": 1,
     "findings": {
       "logs": "No log lines matched the query.",
       "issues": "No issues matched the query.",
       "runbooks": "No runbook chunks matched the query."
     },
-    "final_report": "## Investigation status\nEvidence is insufficient to determine a definitive root cause.\n\nVerified source types: none.\nNo remediation is recommended until additional evidence is collected."
+    "final_report": "## Investigation status\nEvidence is insufficient to determine a definitive root cause.\n\n## Verifier assessment (model-generated)\nInsufficient independently cited evidence. Found cited source types: none.\n\n## Missing evidence\n- No cited logs evidence was retrieved.\n- No cited issues evidence was retrieved.\n- No cited runbooks evidence was retrieved.\n\n## Evidence reviewed\nCited source types: none.\nNo remediation is recommended until additional evidence is collected."
   },
   {
     "scenario": "conflicting",
     "incident": "Orders report both payment timeouts and a database lock incident.",
     "verified": false,
-    "retry_count": 2,
+    "retry_count": 1,
     "findings": {
       "logs": "Gateway request timeout [log: payments.log:142]",
       "issues": "Prior incident was a database deadlock [issue: #87]",
       "runbooks": "Deadlock remediation requires lock-order review [runbook: db-deadlock.md#locks]"
     },
-    "final_report": "## Investigation status\nEvidence is insufficient to determine a definitive root cause.\n\nVerified source types: logs, issues, runbooks.\nNo remediation is recommended until additional evidence is collected."
+    "final_report": "## Investigation status\nEvidence is insufficient to determine a definitive root cause.\n\n## Verifier assessment (model-generated)\nThe log indicates a timeout, while the issue describes a database deadlock.\n\n## Evidence reviewed\nCited source types: logs, issues, runbooks.\nNo remediation is recommended until additional evidence is collected."
   }
 ]

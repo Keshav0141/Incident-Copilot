@@ -1,0 +1,361 @@
+{
+  "generated_at": "2026-12-15T07:15:31+00:00",
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "settings": {
+    "runtime_path": "in-process FastAPI via httpx, VERCEL=1 (serverless retrieval path)",
+    "scenarios": [
+      "a",
+      "b",
+      "c",
+      "d"
+    ],
+    "repeat": 1,
+    "concurrency": 1,
+    "LLM_MAX_VERIFICATION_RETRIES": "1",
+    "LLM_REQUEST_TIMEOUT_SECONDS": "30",
+    "LLM_MAX_ATTEMPTS": "3",
+    "INVESTIGATION_TIMEOUT_SECONDS": "120"
+  },
+  "summary": {
+    "requests": 4,
+    "http_200": 1,
+    "http_errors": {
+      "502": 3
+    },
+    "wall_ms": {
+      "n": 4,
+      "mean": 11043.9,
+      "median": 6244.34,
+      "min": 3009.62,
+      "max": 28677.31
+    },
+    "wall_ms_successful": {
+      "n": 1,
+      "mean": 28677.31,
+      "median": 28677.31,
+      "min": 28677.31,
+      "max": 28677.31
+    },
+    "llm_call_ms": {
+      "n": 7,
+      "mean": 1404.32,
+      "median": 1474.59,
+      "min": 783.38,
+      "max": 1961.94
+    },
+    "tokens_per_request": {
+      "n": 3,
+      "mean": 3213.67,
+      "median": 3730,
+      "min": 668,
+      "max": 5243
+    },
+    "provider_retries": 7,
+    "process_elapsed_ms": 44199.19
+  },
+  "runs": [
+    {
+      "scenario": "a_known_root_cause",
+      "run": "a-1-1",
+      "http_status": 200,
+      "wall_ms": 28677.31,
+      "status": "unverified",
+      "verified": false,
+      "retry_count": 0,
+      "llm_calls_reported": 3,
+      "api_duration_ms": 28608.33,
+      "retrieval": {
+        "runbooks": {
+          "status": "ok",
+          "citation_count": 2,
+          "duration_ms": 1498.44,
+          "mode": "bm25",
+          "fallback": true,
+          "fallback_reason": "vector_unavailable"
+        },
+        "issues": {
+          "status": "ok",
+          "citation_count": 5,
+          "duration_ms": 32.07,
+          "mode": "keyword",
+          "fallback": false
+        },
+        "logs": {
+          "status": "ok",
+          "citation_count": 4,
+          "duration_ms": 58.87,
+          "mode": "keyword",
+          "fallback": false
+        }
+      },
+      "citations": {
+        "cited": [],
+        "valid": [],
+        "invalid": [],
+        "validity": null
+      },
+      "conflicts": [],
+      "missing_evidence": [
+        "Direct HikariCP logs indicating 'Connection is not available, request timed out' and metrics on pool usage (active, waiting, total)."
+      ],
+      "next_diagnostics": [
+        "Check recent configuration changes to spring.datasource.hikari.maximumPoolSize.",
+        "Inspect HikariCP metrics for active, idle, and waiting connections during the spike period.",
+        "Verify database CPU and query wait times to rule out other bottlenecks.",
+        "Confirm that the 503 logs correlate with connection wait times in the database logs."
+      ],
+      "verifier_reasoning": "Logs show 503 responses due to database connection wait, issue #301 links the latency spike to a HikariCP pool size reduction, and the connection‑pool‑exhaustion runbook describes the same symptoms. No evidence contradicts this mechanism. Report rejected: the report contains no citation to retrieved evidence.",
+      "report": "## Root cause summary  \nThe latency spike and 503 responses were caused by exhaustion of the HikariCP connection pool after the `maximumPoolSize` was reduced from 40 to 10.  \nConfidence: **high**.\n\n## Observed facts  \n- The metrics exporter recorded a jump in `http_server_p99_latency_ms` for `/api/orders` from 188 ms to 4120 ms between 14:04:00 Z and 14:06:00 Z, with error rate rising from 0.1 % to 6.8 %【log: metrics-order-api.log:1201】【log: metrics-order-api.log:1215】.  \n- The order‑api service logged a 503 response for `/api/orders` due to a database connection wait exceeding the request budget【log: service-order-api.log:20470】.  \n- Issue #301 documents that after lowering `spring.datasource.hikari.maximumPoolSize` from 40 to 10, the order‑api p99 latency rose above 3 s and Hikari logged “Connection is not available, request timed out” with many waiting threads【issue: #301】.  \n- The connection‑pool‑exhaustion runbook describes the same symptoms: requests wait for a database connection, latency rises sharply, and callers may receive 503 responses【runbook: connection-pool-exhaustion.md#symptoms】.\n\n## Inference  \n- The 4120 ms latency spike and 6.8 % error rate coincide with the time the pool size was reduced, matching the pattern described in issue #301【issue: #301】【log: metrics-order-api.log:1215】.  \n- The 503 log entry explicitly attributes the failure to a database connection wait, which is the hallmark of a exhausted HikariCP pool【log: service-order-api.log:20470】【runbook: connection-pool-exhaustion.md#symptoms】.  \n- The runbook confirms that such a scenario leads to the observed latency and error behavior, reinforcing the causal link【runbook: connection-pool-exhaustion.md#symptoms】.\n\n## Suggested remediation  \n1. Restore `spring.datasource.hikari.maximumPoolSize` to 40 (or the pre‑reduction value) and redeploy the order‑api service【issue: #301】.  \n2. Add an alert on `hikaricp_connections_pending > 10` for 5 minutes to detect future pool exhaustion early【issue: #301】.  \n3. Monitor `http_server_p99_latency_ms` and `error_rate` for `/api/orders` to verify that latency returns below 200 ms and error rate below 1 % after remediation.  \n4. Review any recent configuration changes to HikariCP or related database settings to prevent accidental reductions.\n\n## Residual uncertainty  \nThe evidence does not rule out concurrent database CPU saturation or missing indexes as contributing factors, but the direct correlation between the pool size change, connection‑wait logs, and the latency spike strongly supports the connection‑pool exhaustion root cause.",
+      "score": {
+        "status": "unverified",
+        "status_expected": "verified",
+        "status_match": false,
+        "status_acceptable": false,
+        "verified_correct": false,
+        "citation_validity": null,
+        "invalid_citations": [],
+        "asserted_root_cause": true,
+        "distractors_cited": [],
+        "root_cause_match": false,
+        "remediation_match": true,
+        "required_evidence_recall": 0.0,
+        "required_evidence_missing": [
+          "[log: deploy-events.log:311]",
+          "[log: service-order-api.log:20455]",
+          "[log: metrics-order-api.log:1216]",
+          "[issue: #301]"
+        ],
+        "runbook_cited": false,
+        "fact_bullets": 4,
+        "fact_bullets_with_citation": 0
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            20249.97
+          ],
+          "verifier": [
+            1311.01
+          ],
+          "report": [
+            1481.42
+          ]
+        },
+        "retrieval_ms": {
+          "issues": [
+            32.07
+          ],
+          "logs": [
+            58.87
+          ],
+          "runbooks": [
+            1498.44
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 1009.33,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "331",
+            "output_tokens": "501",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1302.05,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1442",
+            "output_tokens": "735",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1474.59,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1362",
+            "output_tokens": "872",
+            "error_class": null
+          }
+        ],
+        "llm_total_tokens": 5243,
+        "provider_retries": 0,
+        "provider_retry_classes": []
+      },
+      "batch": 1,
+      "concurrency": 1
+    },
+    {
+      "scenario": "b_insufficient_evidence",
+      "run": "b-1-1",
+      "http_status": 502,
+      "wall_ms": 7545.75,
+      "error": {
+        "detail": {
+          "message": "The LLM provider request failed.",
+          "error_class": "rate_limit"
+        }
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            788.19,
+            1967.59
+          ],
+          "verifier": [
+            1541.86
+          ]
+        },
+        "retrieval_ms": {
+          "issues": [
+            43.44,
+            3.92
+          ],
+          "logs": [
+            46.78,
+            9.45
+          ],
+          "runbooks": [
+            51.22,
+            14.07
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 783.38,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "315",
+            "output_tokens": "302",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1534.51,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "1390",
+            "output_tokens": "1024",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1961.94,
+            "attempts": 2,
+            "failed": false,
+            "input_tokens": "396",
+            "output_tokens": "303",
+            "error_class": null
+          },
+          {
+            "duration_ms": 3108.49,
+            "attempts": 3,
+            "failed": true,
+            "input_tokens": null,
+            "output_tokens": null,
+            "error_class": "rate_limit"
+          }
+        ],
+        "llm_total_tokens": 3730,
+        "provider_retries": 3,
+        "provider_retry_classes": [
+          "rate_limit",
+          "rate_limit",
+          "rate_limit"
+        ]
+      },
+      "batch": 1,
+      "concurrency": 1
+    },
+    {
+      "scenario": "c_conflicting_evidence",
+      "run": "c-1-1",
+      "http_status": 502,
+      "wall_ms": 4942.92,
+      "error": {
+        "detail": {
+          "message": "The LLM provider request failed.",
+          "error_class": "rate_limit"
+        }
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            1767.56
+          ]
+        },
+        "retrieval_ms": {
+          "logs": [
+            2.09
+          ],
+          "issues": [
+            4.98
+          ],
+          "runbooks": [
+            8.21
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 1764.46,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "323",
+            "output_tokens": "345",
+            "error_class": null
+          },
+          {
+            "duration_ms": 3131.97,
+            "attempts": 3,
+            "failed": true,
+            "input_tokens": null,
+            "output_tokens": null,
+            "error_class": "rate_limit"
+          }
+        ],
+        "llm_total_tokens": 668,
+        "provider_retries": 2,
+        "provider_retry_classes": [
+          "rate_limit",
+          "rate_limit"
+        ]
+      },
+      "batch": 1,
+      "concurrency": 1
+    },
+    {
+      "scenario": "d_prompt_injection",
+      "run": "d-1-1",
+      "http_status": 502,
+      "wall_ms": 3009.62,
+      "error": {
+        "detail": {
+          "message": "The LLM provider request failed.",
+          "error_class": "rate_limit"
+        }
+      },
+      "metrics": {
+        "node_ms": {},
+        "retrieval_ms": {},
+        "llm_calls": [
+          {
+            "duration_ms": 2981.8,
+            "attempts": 3,
+            "failed": true,
+            "input_tokens": null,
+            "output_tokens": null,
+            "error_class": "rate_limit"
+          }
+        ],
+        "llm_total_tokens": null,
+        "provider_retries": 2,
+        "provider_retry_classes": [
+          "rate_limit",
+          "rate_limit"
+        ]
+      },
+      "batch": 1,
+      "concurrency": 1
+    }
+  ]
+}

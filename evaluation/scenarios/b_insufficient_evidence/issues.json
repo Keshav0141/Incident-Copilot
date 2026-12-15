@@ -1,0 +1,32 @@
+[
+  {
+    "number": 410,
+    "title": "checkout-api 502s during traffic spike caused by OOMKilled pods",
+    "url": "https://github.com/example-org/platform/issues/410",
+    "state": "closed",
+    "labels": ["incident", "checkout", "kubernetes"],
+    "body": "During the summer sale checkout-api pods were OOMKilled and restarted repeatedly; edge-lb returned 502 while pods were not ready. pod_restarts exceeded 30 per hour.",
+    "resolution": "Raised memory limit to 2Gi and added a readiness probe delay.",
+    "created_at": "2026-07-19"
+  },
+  {
+    "number": 377,
+    "title": "Payment provider timeouts during checkout",
+    "url": "https://github.com/example-org/platform/issues/377",
+    "state": "closed",
+    "labels": ["payments", "checkout"],
+    "body": "Stripe charge calls exceeded 10s, causing checkout to show a generic error.",
+    "resolution": "Added a 5s client timeout and retry with idempotency keys.",
+    "created_at": "2026-03-08"
+  },
+  {
+    "number": 395,
+    "title": "Inventory reservation sweep releasing too many items",
+    "url": "https://github.com/example-org/platform/issues/395",
+    "state": "open",
+    "labels": ["inventory"],
+    "body": "The stale reservation sweep occasionally releases items that are still in an active cart.",
+    "resolution": "",
+    "created_at": "2026-10-01"
+  }
+]

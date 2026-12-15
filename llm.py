@@ -109,12 +109,17 @@ class _MockLLM:
                 if match:
                     supporting.append(match.group(0))
             no_findings = lower.count("no log") + lower.count("no issue") + lower.count("no runbook")
+            first_log = re.search(r"([^\\[\]\"]{0,80})\[log:[^\]]+\]", prompt)
+            trigger = first_log.group(1).strip() if first_log else ""
+            trigger_citations = [s for s in supporting if s.lower().startswith("[log:")]
             if len(supporting) >= 2 and no_findings < 2:
                 return _MockResponse(
                     json.dumps(
                         {
                             "status": "supported",
                             "verified": True,
+                            "trigger": trigger,
+                            "trigger_citations": trigger_citations,
                             "reasoning": "Evidence is corroborated across at least 2 independent sources (logs + issues/runbooks) with matching error signatures.",
                             "supporting_citations": supporting,
                             "conflicts": [],

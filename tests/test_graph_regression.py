@@ -54,12 +54,16 @@ class ScriptedLLM:
                 for match in [re.search(pattern, evidence)]
                 if match
             ]
+            # Name the trigger the way a real verifier should: from the first incident log line.
+            first_log = re.search(r"([^\\\[\]\"]{0,80})(\[log:[^\]]+\])", evidence)
             return _Response(
                 json.dumps(
                     {
                         "status": "supported",
                         "verified": True,
                         "reasoning": "The log and issue evidence agree.",
+                        "trigger": first_log.group(1).strip() if first_log else "",
+                        "trigger_citations": [first_log.group(2)] if first_log else [],
                         "supporting_citations": supporting,
                         "missing_angle": "",
                     }
@@ -137,6 +141,8 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
                 "status": "supported",
                 "verified": True,
                 "reasoning": "The second pass corroborates the failure.",
+                "trigger": "gateway timeout",
+                "trigger_citations": ["[log: payments.log:12]"],
                 "supporting_citations": ["[log: payments.log:12]", "[issue: #42]"],
                 "missing_angle": "",
             },
@@ -300,12 +306,20 @@ class GraphRegressionTests(unittest.IsolatedAsyncioTestCase):
         )
         result, tool_mock = await self._run_graph(retrieve)
 
-        self.assertTrue(result["verified"])
+        # The graph survives the failed source and keeps the others...
         self.assertEqual(result["retrieval"]["logs"]["status"], "failed")
         self.assertIn("Log search failed", result["log_findings"])
         self.assertIn("[issue: #42]", result["issue_findings"])
         self.assertIn("[runbook: gateway.md#timeouts]", result["doc_findings"])
-        self.assertEqual(tool_mock.await_count, 3)
+        # ...but without incident-time logs there is no observed trigger, so a past
+        # issue plus a runbook can never be reported as a verified root cause.
+        self.assertFalse(result["verified"])
+        self.assertIn("Verification rejected", result["verifier_reasoning"])
+        self.assertFalse(
+            any("you are the final report writer" in p.lower() for p in self.llm.prompts)
+        )
+        # Retries ran within the budget of two (three passes over three sources).
+        self.assertEqual(tool_mock.await_count, 9)
 
 
 if __name__ == "__main__":

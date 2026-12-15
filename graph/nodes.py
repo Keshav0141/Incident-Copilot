@@ -12,6 +12,7 @@ from pathlib import Path
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from citations import normalize_brackets, validate_citations
+from grounding import check_trigger_grounding
 from graph.state import AgentState
 from llm import get_llm, invoke_llm
 from security import corroborating_source_types, format_untrusted_evidence, withhold_injection_lines
@@ -62,6 +63,19 @@ def _extract_json(text: str) -> dict:
             pass
     # Fallback: empty
     return {}
+
+
+_NO_CONFLICT_RE = re.compile(r"^(none|n/?a|nothing|no( known| real| apparent)? (conflicts?|contradictions?)( found| identified)?)\.?$", re.I)
+
+
+def _real_conflicts(value) -> list[str]:
+    """Verifier-listed contradictions, without filler entries such as "none"."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    # Drop filler before capping, so a real conflict is never pushed out by "none" entries.
+    return _string_list([v for v in value if not _NO_CONFLICT_RE.match(" ".join(str(v).split()))])
 
 
 def _plain(citations: list[str]) -> str:
@@ -363,6 +377,8 @@ Output JSON ONLY with this schema:
   "status": "supported" | "insufficient" | "conflicting",
   "verified": true or false,
   "reasoning": "<1-3 sentence justification>",
+  "trigger": "<the specific trigger in a few words, e.g. 'deploy v2.3 cut pool size 40 -> 8'; empty if none>",
+  "trigger_citations": ["<[log: ...] lines from THIS incident that directly show the trigger, not just the symptom>"],
   "supporting_citations": ["<one citation token per item, copied exactly from the evidence, e.g. [log: file.log:12]>"],
   "conflicts": ["<each specific contradiction between evidence items, with citations>"],
   "missing_evidence": ["<evidence that would be needed to confirm or rule out a cause>"],
@@ -393,6 +409,12 @@ Rules:
 - If confirming the cause would still require evidence you list in "missing_evidence", the status
   is not "supported".
 - Past issues describe earlier incidents; never treat their details as observations of this incident.
+- "trigger_citations" must be log lines from this incident that show the trigger itself. If the trigger
+  appears only in a past issue or runbook (for example a past OOM kill) and this incident's logs show only
+  the symptom (for example "connection refused"), the status is not "supported".
+- Before choosing "insufficient", compare every error claim with the metrics for the same component. If a
+  metric contradicts what the errors suggest (for example database errors while database CPU and
+  connections are normal), the status is "conflicting" and each contradiction goes in "conflicts".
 - "No ... matched" or "... search failed" counts as no evidence.
 - supporting_citations must be copied exactly from the evidence; never invent identifiers.
 - Be strict: when in doubt, do not verify.
@@ -473,6 +495,12 @@ def verifier_node(state: AgentState) -> dict:
     if model_verified and status != "supported":
         status = status if status in ("conflicting", "insufficient") else "insufficient"
     reasoning = str(parsed.get("reasoning", "") or raw[:400])[:1000]
+    conflicts = _real_conflicts(parsed.get("conflicts"))
+    if conflicts and status != "conflicting":
+        # A listed contradiction means the evidence disagrees; it can be neither
+        # "supported" nor merely "insufficient".
+        status = "conflicting"
+        verified = False
 
     # The verifier must point at real retrieved evidence from >=2 source types.
     supporting = parsed.get("supporting_citations")
@@ -488,6 +516,19 @@ def verifier_node(state: AgentState) -> dict:
             problems.append(f"verifier cited identifiers that were not retrieved: {_plain(check['invalid'])}")
         if len(check["valid_source_types"]) < 2:
             problems.append("verifier did not cite retrieved evidence from at least two source types")
+        trigger_citations = parsed.get("trigger_citations")
+        if isinstance(trigger_citations, str):
+            trigger_citations = [trigger_citations]
+        grounding = check_trigger_grounding(
+            str(parsed.get("trigger", "") or ""),
+            [str(c) for c in trigger_citations[:10]] if isinstance(trigger_citations, list) else [],
+            state.get("incident_description", ""),
+            log_f,
+        )
+        check["trigger_grounding"] = grounding
+        check["trigger"] = str(parsed.get("trigger", "") or "")[:200]
+        if not grounding["grounded"]:
+            problems.append(grounding["reason"])
         if problems:
             verified = False
             status = "insufficient"
@@ -497,7 +538,7 @@ def verifier_node(state: AgentState) -> dict:
         state, verified=verified, status=status, reasoning=reasoning,
         retry_count=retry_count, max_retries=max_retries, plan=plan,
         missing_angle=str(parsed.get("missing_angle", "") or "")[:200],
-        conflicts=_string_list(parsed.get("conflicts")),
+        conflicts=conflicts,
         missing=_string_list(parsed.get("missing_evidence")),
         diagnostics=_string_list(parsed.get("next_diagnostics")),
         llm_calls=1, started=started, citation_check={"verifier": check},

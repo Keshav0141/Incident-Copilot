@@ -1,6 +1,6 @@
 # Production readiness
 
-Date: 2026-12-15. Branch `codex/production-hardening`, PR [#18](https://github.com/Keshav0141/Incident-Copilot/pull/18) (open, draft, not merged).
+Date: 2026-12-15. PR [#18](https://github.com/Keshav0141/Incident-Copilot/pull/18) was merged into `master` as `dafb3e8` and is deployed to Production.
 
 ## Summary
 
@@ -12,8 +12,10 @@ The service behaves correctly and fails closed on the paths it was tested on. Th
 
 | Environment | Code | What was verified | Result |
 |---|---|---|---|
-| Production `incident-copilot-kappa.vercel.app` | Pre-PR (`master`) | `/health`, `/docs`, `/investigate` without a key and with a wrong key | 200, 200, 401, 401 (2026-12-15) |
-| Production | Pre-PR (`703be70`) | Provider configuration | **Serves mock reports.** Vercel defines only `INCIDENT_COPILOT_API_KEY` (Production scope); no provider key exists. `master`'s `get_llm()` falls back to the mock model when `OPENCODE_ZEN_API_KEY` is unset, so authenticated investigations return canned output without any LLM call. PR #18 replaces this with a 503 until `GROQ_API_KEY` is configured |
+| Production `incident-copilot-kappa.vercel.app` | Pre-PR (`703be70`), before merge | `/health`, `/docs`, `/investigate` without a key and with a wrong key | 200, 200, 401, 401 (2026-12-15) |
+| Production | Pre-PR (`703be70`), before merge | Provider configuration | **Served mock reports.** Vercel defines only `INCIDENT_COPILOT_API_KEY` (Production scope); no provider key exists. `master`'s `get_llm()` falls back to the mock model when `OPENCODE_ZEN_API_KEY` is unset, so authenticated investigations return canned output without any LLM call. PR #18 replaces this with a 503 until `GROQ_API_KEY` is configured |
+| Production | `master` @ `dafb3e8` (PR #18 merged), redeployed after setting Production `GROQ_API_KEY` and a new `INCIDENT_COPILOT_API_KEY` | Endpoints and limits (2026-12-15) | `/health` 200, `/docs` 200, new response contract served, missing key 401, wrong key 401, declared 20 KB body 413, chunked 40 KB body 413 |
+| Production | same | Authenticated live investigation (seed-corpus Redis incident) | **HTTP 200 in 6.6 s, real Groq**, 3 LLM calls, `retry_count=0`, runbooks `bm25` (`vector_unavailable`), no mock output. Verdict `verified`: "Redis was OOM-killed, high confidence". **Quality caveat:** the incident-time logs show only `connection refused`; the OOM cause comes from past issue #45. This is the precedent-as-fact error the verifier rules target, and the same incident correctly abstained on Preview. Treat it as run-to-run variance in judgement; the citations themselves were valid |
 | Preview `incident-copilot-git-codex-production-hardening-aryanp007.vercel.app` | PR head | Vercel build status | Build succeeded for each pushed commit |
 | Preview | PR head (`da5c05a`) | Reached with a Protection Bypass for Automation secret (created 2026-12-15) | `/health` 200, `/docs` 200, OpenAPI exposes the new response contract, oversized body 413. Without the bypass header: 302 to Vercel login |
 | Preview | PR head (`da5c05a`, before variables) | `/investigate` | 503 "API authentication is not configured": correct fail-closed behaviour while the Preview environment had no variables |

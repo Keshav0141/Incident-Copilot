@@ -80,6 +80,8 @@ Because the prompts were revised after observing these scenarios, **the final re
 
 ## Known weaknesses
 
+- **Deployed run-to-run variance (2026-12-15).** The seed-corpus incident "Redis is down, auth-service connection refused" was run once on the Vercel Preview and once on Production, with identical code. Preview returned `insufficient_evidence` (no incident-time evidence of why Redis was down). Production returned `verified` with "Redis was OOM-killed, high confidence", a cause found only in past issue #45. The citation checks passed because both cited items were really retrieved; the error is in the judgement, not the provenance.
+
 - **C does not flag the conflict explicitly.** It abstains, but classifies the evidence as `insufficient` instead of `conflicting` and does not list the contradiction between the application logs and the database metrics.
 - **Recall depends on the planner's keywords.** Log and issue search use token matching, so evidence phrased differently from the query is missed (see the recall gap above).
 - **Run-to-run variance.** At temperature 0, outcomes still varied between runs during development (for example, A was `verified` in one run and `insufficient_evidence` in the next under the same code). The final sample sizes are too small to state rates.

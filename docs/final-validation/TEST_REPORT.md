@@ -16,7 +16,7 @@ Date: 2026-12-14 (Asia/Calcutta)
 | `python benchmarks/retrieval_benchmark.py --k 3 --output artifacts/retrieval-results-complete.json` | BM25, vector, and RRF completed on 17 prompts; results are summarized in the retrieval report. |
 | Retrieval benchmark with a missing Chroma path | Completed with BM25 and recorded missing index. |
 | Retrieval benchmark with a corrupt Chroma SQLite file | Completed with BM25; Chroma initialization failed safely and reported `InternalError`. |
-| Five-case live Zen evaluation | **Blocked:** all five requests returned HTTP 401 `api_key_expired`; zero inferences completed. |
+| Five-case live provider evaluation | **Not re-run after provider migration; requires a secure Groq key and explicit live mode.** |
 | `python -m compileall -q .` | Failed only on a Python 3.12 syntax fixture inside the Python 3.11 `.venv` Torch package. Project-only compile passed. |
 | `uvx --from pip-audit pip-audit -r requirements-retrieval.txt` | Found 9 advisory entries across optional `chromadb 1.5.9` and `orjson 3.13.0` (one Chroma advisory is duplicated). See the security report. |
 | `uvx --from pip-audit pip-audit -r requirements.txt` | No known vulnerabilities in the default/API dependency set. |
@@ -32,4 +32,4 @@ Date: 2026-12-14 (Asia/Calcutta)
 - After the retrieval-mode change, Compose rebuilt and returned healthy at `127.0.0.1:8000`; the three synthetic demos reran with the expected verification/abstention behavior.
 - API logs do not include the request body; a regression test checks a synthetic secret-like string is absent from captured logs.
 
-The `.env` used for local Compose has `LLM_MODE=mock`; this file is ignored by Git. The configured Zen provider key returned expired-key errors and must be replaced before live evaluation. `pip-audit` ran through a temporary `uvx` environment; it was not added to project dependencies.
+The `.env` used for local Compose has `LLM_MODE=mock`; this file is ignored by Git. Live Groq validation is separate and requires a secure `GROQ_API_KEY`. `pip-audit` ran through a temporary `uvx` environment; it was not added to project dependencies.

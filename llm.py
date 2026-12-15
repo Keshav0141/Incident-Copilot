@@ -1,4 +1,4 @@
-"""Shared LLM helper: ChatOpenAI pointed at OpenCode Zen with 429 retry + optional mock mode."""
+"""Shared LLM helper for Groq's OpenAI-compatible API and explicit mock mode."""
 
 import json
 import logging
@@ -12,10 +12,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-ZEN_BASE_URL = "https://opencode.ai/zen/v1"
-DEFAULT_MODEL = "mimo-v2.5-free"
-GO_BASE_URL = "https://opencode.ai/zen/go/v1"
-GO_DEFAULT_MODEL = "mimo-v2.5"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 metrics_logger = logging.getLogger("incident_copilot.metrics")
 
 
@@ -27,7 +25,7 @@ class _MockResponse:
 class _MockLLM:
     """Deterministic mock LLM keyed off prompt content.
 
-    Used when LLM_MODE=mock or when Zen free tier is rate-limited,
+    Used only when LLM_MODE=mock,
     so the pipeline and eval are demoable without network calls.
     """
 
@@ -193,45 +191,24 @@ _MOCK_INSTANCE = _MockLLM()
 
 
 def get_llm():
-    """Return ChatOpenAI pointed at the configured provider, or mock.
+    """Return ChatOpenAI pointed at Groq, or mock only when explicitly requested.
 
-    Priority: LLM_MODE=mock > LLM_PROVIDER (go|zen, default zen).
+    Priority: LLM_MODE=mock > LLM_PROVIDER (groq, default groq).
     """
     if os.getenv("LLM_MODE", "").lower() == "mock":
         return _MOCK_INSTANCE
 
-    provider = os.getenv("LLM_PROVIDER", "zen").lower()
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
+    if provider != "groq":
+        raise RuntimeError(f"Unsupported LLM_PROVIDER={provider!r}; configure LLM_PROVIDER=groq or set LLM_MODE=mock.")
 
-    if provider == "go":
-        api_key = os.getenv("OPENCODE_GO_API_KEY", "")
-        if not api_key:
-            raise RuntimeError("OPENCODE_GO_API_KEY is required when LLM_PROVIDER=go; set LLM_MODE=mock explicitly for local mock execution.")
-        base_url = os.getenv("OPENCODE_GO_BASE_URL", GO_BASE_URL)
-        model = os.getenv("GO_MODEL_ID", GO_DEFAULT_MODEL) or GO_DEFAULT_MODEL
-        try:
-            from langchain_openai import ChatOpenAI
-        except ImportError as exc:
-            raise SystemExit(f"langchain-openai not installed: {exc}") from exc
-        return ChatOpenAI(
-            base_url=base_url,
-            api_key=api_key,
-            model=model,
-            temperature=0,
-            timeout=_provider_timeout(),
-            max_retries=0,
-        )
-
-    if provider != "zen":
-        raise RuntimeError(f"Unsupported LLM_PROVIDER={provider!r}; configure LLM_PROVIDER=zen or set LLM_MODE=mock.")
-
-    # Zen is the supported live provider.
-    api_key = os.getenv("OPENCODE_ZEN_API_KEY", "")
+    api_key = os.getenv("GROQ_API_KEY", "")
     if not api_key:
-        raise RuntimeError("OPENCODE_ZEN_API_KEY is required when LLM_PROVIDER=zen; set LLM_MODE=mock explicitly for local mock execution.")
+        raise RuntimeError("GROQ_API_KEY is required when LLM_PROVIDER=groq; set LLM_MODE=mock explicitly for local mock execution.")
 
-    configured_model = os.getenv("ZEN_MODEL_ID")
+    configured_model = os.getenv("GROQ_MODEL", os.getenv("GROQ_MODEL_ID"))
     if configured_model == "":
-        raise RuntimeError("ZEN_MODEL_ID must not be empty.")
+        raise RuntimeError("GROQ_MODEL must not be empty.")
     model = configured_model or DEFAULT_MODEL
     try:
         from langchain_openai import ChatOpenAI
@@ -239,7 +216,7 @@ def get_llm():
         raise SystemExit(f"langchain-openai not installed: {exc}") from exc
 
     return ChatOpenAI(
-        base_url=ZEN_BASE_URL,
+        base_url=GROQ_BASE_URL,
         api_key=api_key,
         model=model,
         temperature=0,
@@ -280,7 +257,7 @@ def invoke_llm(llm, prompt) -> str:
             content = getattr(result, "content", str(result))
             metrics_logger.info(
                 "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=false",
-                "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq"),
                 (time.perf_counter() - started) * 1000,
                 attempt + 1,
             )
@@ -289,7 +266,7 @@ def invoke_llm(llm, prompt) -> str:
             if not _is_retryable(exc) or attempt == attempts - 1:
                 metrics_logger.warning(
                     "llm_complete provider=%s duration_ms=%.2f attempts=%d failed=true error_type=%s",
-                    "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "zen"),
+                    "mock" if os.getenv("LLM_MODE", "").lower() == "mock" else os.getenv("LLM_PROVIDER", "groq"),
                     (time.perf_counter() - started) * 1000,
                     attempt + 1,
                     type(exc).__name__,

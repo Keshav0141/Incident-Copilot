@@ -135,7 +135,7 @@ Compose is intended for local validation. It does not configure public TLS, dist
 - `langchain-mcp-adapters` — loads MCP tools into LangGraph nodes
 - `FastMCP` — builds the three MCP tool servers
 - Configurable runbook retrieval: direct vector ranking by default when the optional Chroma index is available; RRF is opt-in with `RUNBOOK_RETRIEVAL_MODE=hybrid`; BM25 remains the fallback. Review the optional dependency audit before installing `requirements-retrieval.txt`.
-- LLM: OpenCode Zen free-tier via `ChatOpenAI`, with optional OpenCode Go and mock mode
+- LLM: Groq's OpenAI-compatible API via `ChatOpenAI`, with explicit mock mode
 - FastAPI + CLI, `python-dotenv`
 
 ## Project Structure
@@ -242,9 +242,8 @@ This uses deterministic fake evidence and a mock model, and writes `examples/dem
 |---|---|
 | `INCIDENT_COPILOT_API_KEY` | Required shared API key for `/investigate`; keep it in an ignored local `.env` or a secret manager. |
 | `LLM_MODE=mock` | Runs the deterministic local mock without a provider request. |
-| `LLM_PROVIDER=zen` or `go` | Selects the configured OpenCode provider. |
-| `OPENCODE_ZEN_API_KEY`, `ZEN_MODEL_ID` | Zen provider credential and model. |
-| `OPENCODE_GO_API_KEY`, `OPENCODE_GO_BASE_URL`, `GO_MODEL_ID` | Go provider credential, endpoint, and model. |
+| `LLM_PROVIDER=groq` | Selects Groq; mock mode remains explicit via `LLM_MODE=mock`. |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Groq credential and selected model. |
 | `LLM_REQUEST_TIMEOUT_SECONDS`, `LLM_MAX_ATTEMPTS`, `LLM_RETRY_BASE_SECONDS` | Provider timeout and bounded retry settings. |
 | `INVESTIGATION_TIMEOUT_SECONDS` | Overall API graph timeout. |
 | `INCIDENT_MEMORY_DB` | SQLite checkpoint database path; mount persistent storage for containers. |

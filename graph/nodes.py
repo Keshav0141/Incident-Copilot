@@ -593,7 +593,8 @@ def report_node(state: AgentState) -> dict:
         })
     )
     llm = get_llm()
-    report = normalize_brackets(invoke_llm(llm, _messages(_REPORT_INSTRUCTIONS, data)))
+    raw_report = invoke_llm(llm, _messages(_REPORT_INSTRUCTIONS, data))
+    report = normalize_brackets(raw_report)
 
     # A verified status requires every report citation to trace to retrieved evidence.
     check = validate_citations(report, [log_f, issue_f, doc_f])
@@ -609,6 +610,8 @@ def report_node(state: AgentState) -> dict:
         problems.append(f"the report cites identifiers that were not retrieved: {_plain(check['invalid'])}")
     if not check["valid"]:
         problems.append("the report contains no citation to retrieved evidence")
+    if getattr(raw_report, "finish_reason", None) == "length":
+        problems.append("the report was cut off at the output token limit")
     if problems:
         update.update(
             verified=False,

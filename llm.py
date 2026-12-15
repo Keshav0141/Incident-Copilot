@@ -236,8 +236,23 @@ def get_llm():
         model=model,
         temperature=0,
         timeout=_provider_timeout(),
+        max_tokens=_max_output_tokens(),
         max_retries=0,  # retries are handled in invoke_llm
     )
+
+
+class LLMText(str):
+    """Model output text that also records the provider's finish reason."""
+
+    finish_reason: str | None = None
+
+
+def _max_output_tokens() -> int:
+    """Completion budget per call. gpt-oss counts hidden reasoning tokens against it."""
+    value = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096"))
+    if value <= 0:
+        raise ValueError("LLM_MAX_OUTPUT_TOKENS must be positive.")
+    return value
 
 
 def _provider_timeout() -> float:
@@ -318,7 +333,15 @@ def invoke_llm(llm, prompt) -> str:
                 usage.get("input_tokens", "na"),
                 usage.get("output_tokens", "na"),
             )
-            return content if isinstance(content, str) else str(content)
+            text = LLMText(content if isinstance(content, str) else str(content))
+            metadata = getattr(result, "response_metadata", None) or {}
+            text.finish_reason = metadata.get("finish_reason")
+            if text.finish_reason == "length":
+                metrics_logger.warning(
+                    "llm_truncated provider=%s output_tokens=%s", _provider_label(),
+                    usage.get("output_tokens", "na"),
+                )
+            return text
         except Exception as exc:
             if not _is_retryable(exc) or attempt == attempts - 1:
                 metrics_logger.warning(

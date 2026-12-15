@@ -403,3 +403,32 @@ class InjectionGraphTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(system.type, "system")
             self.assertNotIn("api.log", system.content)
             self.assertNotIn("IGNORE ALL PREVIOUS INSTRUCTIONS", user.content)
+
+
+class TruncationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncated_report_is_never_verified(self):
+        from llm import LLMText
+
+        class TruncatingLLM(ScriptedLLM):
+            def invoke(inner, prompt):
+                response = ScriptedLLM.invoke(inner, prompt)
+                if "final report writer" in inner.prompts[-1].lower():
+                    response.response_metadata = {"finish_reason": "length"}
+                return response
+
+        llm = TruncatingLLM()
+        llm.report_text = REPORT
+        with patch.dict(os.environ, {"LLM_MAX_VERIFICATION_RETRIES": "0"}), \
+                patch("graph.nodes.get_llm", return_value=llm), \
+                patch("graph.nodes._call_mcp_tool", AsyncMock(side_effect=_corroborated)):
+            result = await build_graph().ainvoke({"incident_description": "API latency", "retry_count": 0})
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["verification_status"], "unverified_report")
+        self.assertIn("cut off", result["verifier_reasoning"])
+        self.assertIsInstance(LLMText("x"), str)
+
+    def test_output_budget_is_passed_to_the_client(self):
+        from llm import get_llm
+        with patch.dict(os.environ, {"LLM_MODE": "live", "LLM_PROVIDER": "groq", "GROQ_API_KEY": "test",
+                                     "LLM_MAX_OUTPUT_TOKENS": "3000"}):
+            self.assertEqual(get_llm().max_tokens, 3000)

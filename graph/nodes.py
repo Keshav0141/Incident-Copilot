@@ -415,6 +415,9 @@ Rules:
 - Before choosing "insufficient", compare every error claim with the metrics for the same component. If a
   metric contradicts what the errors suggest (for example database errors while database CPU and
   connections are normal), the status is "conflicting" and each contradiction goes in "conflicts".
+- "conflicts" lists only contradictions between observations of THIS incident (its logs and metrics).
+  A past issue or runbook that simply does not apply here (for example a past CPU-saturation incident
+  while current CPU is normal) is not a conflict; leave it out of "conflicts".
 - "No ... matched" or "... search failed" counts as no evidence.
 - supporting_citations must be copied exactly from the evidence; never invent identifiers.
 - Be strict: when in doubt, do not verify.
@@ -510,25 +513,27 @@ def verifier_node(state: AgentState) -> dict:
         " ".join(str(item) for item in supporting[:30]) if isinstance(supporting, list) else "",
         [log_f, issue_f, doc_f],
     )
+    # Trigger grounding is always evaluated and reported, but only gates a "verified" claim.
+    trigger_text = str(parsed.get("trigger", "") or "")
+    trigger_citations = parsed.get("trigger_citations")
+    if isinstance(trigger_citations, str):
+        trigger_citations = [trigger_citations]
+    if trigger_text.strip() or verified:
+        check["trigger_grounding"] = check_trigger_grounding(
+            trigger_text,
+            [str(c) for c in trigger_citations[:10]] if isinstance(trigger_citations, list) else [],
+            state.get("incident_description", ""),
+            log_f,
+        )
+        check["trigger"] = trigger_text[:200]
     if verified:
         problems = []
         if check["invalid"]:
             problems.append(f"verifier cited identifiers that were not retrieved: {_plain(check['invalid'])}")
         if len(check["valid_source_types"]) < 2:
             problems.append("verifier did not cite retrieved evidence from at least two source types")
-        trigger_citations = parsed.get("trigger_citations")
-        if isinstance(trigger_citations, str):
-            trigger_citations = [trigger_citations]
-        grounding = check_trigger_grounding(
-            str(parsed.get("trigger", "") or ""),
-            [str(c) for c in trigger_citations[:10]] if isinstance(trigger_citations, list) else [],
-            state.get("incident_description", ""),
-            log_f,
-        )
-        check["trigger_grounding"] = grounding
-        check["trigger"] = str(parsed.get("trigger", "") or "")[:200]
-        if not grounding["grounded"]:
-            problems.append(grounding["reason"])
+        if not check["trigger_grounding"]["grounded"]:
+            problems.append(check["trigger_grounding"]["reason"])
         if problems:
             verified = False
             status = "insufficient"

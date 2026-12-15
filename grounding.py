@@ -92,10 +92,7 @@ def check_trigger_grounding(trigger: str, trigger_citations: list[str], incident
         }
     text = " ".join(lines).lower()
     line_tokens = _terms(text)
-    matched = [
-        term for term in terms
-        if (term in line_tokens if any(ch.isdigit() for ch in term) else term in text)
-    ]
+    matched = [term for term in terms if _observed(term, text, line_tokens)]
     if not matched:
         return {
             "grounded": False,
@@ -105,4 +102,32 @@ def check_trigger_grounding(trigger: str, trigger_citations: list[str], incident
             ),
             "matched_terms": [],
         }
+    # One shared word is not enough: "Redis cache crashed due to OOM" shares "cache"
+    # with a symptom line ("connection refused to redis cache") while its actual
+    # claim (crash, OOM) is absent. Most of the trigger must be observed.
+    if len(matched) / len(terms) < MIN_TERM_COVERAGE:
+        missing = [term for term in terms if term not in matched]
+        return {
+            "grounded": False,
+            "reason": (
+                "most of the trigger does not appear in the cited log lines "
+                f"(found: {', '.join(matched[:5])}; missing: {', '.join(missing[:5])})"
+            ),
+            "matched_terms": matched,
+        }
     return {"grounded": True, "reason": "", "matched_terms": matched}
+
+
+MIN_TERM_COVERAGE = 0.5
+_STEM_CHARS = 6
+
+
+def _observed(term: str, text: str, line_tokens: set[str]) -> bool:
+    """Whether a trigger term appears in the cited log text."""
+    if any(ch.isdigit() for ch in term):
+        # Numbers and versions must match a whole token: "40" must not match "1400".
+        return term in line_tokens
+    if term in text:
+        return True
+    # A shared stem tolerates inflection ("retransmits" vs "tcp_retransmit_rate").
+    return len(term) > _STEM_CHARS and term[:_STEM_CHARS] in text

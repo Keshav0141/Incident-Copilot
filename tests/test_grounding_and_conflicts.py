@@ -65,6 +65,34 @@ class GroundingUnitTests(unittest.TestCase):
                 self.assertFalse(result["grounded"])
                 self.assertIn("incident-time log line", result["reason"])
 
+    def test_one_shared_word_does_not_ground_a_borrowed_cause(self):
+        # "cache" appears in the symptom line ("redis cache"), but the claim itself
+        # (crash, OOM) does not; one shared word must not be enough.
+        for trigger in ("Redis cache crashed due to OOM", "Redis cache instance down after an out-of-memory kill"):
+            with self.subTest(trigger=trigger):
+                result = check_trigger_grounding(
+                    trigger, ["[log: service-auth.log:131]"], REDIS_INCIDENT, REDIS_LOGS
+                )
+                self.assertFalse(result["grounded"])
+                self.assertIn("most of the trigger", result["reason"])
+
+    def test_honest_paraphrases_of_an_observed_trigger_are_grounded(self):
+        for trigger in (
+            "Deployment cut the connection pool limit from 40 to 8",
+            "config change in order-api v2.14.0 lowered maximumPoolSize to 8",
+        ):
+            with self.subTest(trigger=trigger):
+                self.assertTrue(check_trigger_grounding(
+                    trigger, ["[log: deploy-events.log:311]", "[log: service-order-api.log:20455]"],
+                    DEPLOY_INCIDENT, DEPLOY_LOGS,
+                )["grounded"])
+
+    def test_numbers_must_match_whole_tokens(self):
+        # "40" is in the log; "400" is not, and must not match by substring.
+        self.assertFalse(check_trigger_grounding(
+            "pool reduced to 400", ["[log: deploy-events.log:311]"], DEPLOY_INCIDENT, DEPLOY_LOGS
+        )["grounded"])
+
     def test_missing_trigger_is_not_grounded(self):
         self.assertFalse(check_trigger_grounding("", ["[log: deploy-events.log:311]"], DEPLOY_INCIDENT, DEPLOY_LOGS)["grounded"])
 
@@ -111,6 +139,15 @@ class GraphGroundingTests(unittest.IsolatedAsyncioTestCase):
         })
         self.assertFalse(result["verified"])
         self.assertIn("incident-time log line", result["verifier_reasoning"])
+
+    async def test_trigger_check_is_reported_even_when_not_verified(self):
+        result, _ = await self._run({
+            "status": "insufficient", "verified": False, "reasoning": "no trigger observed",
+            "trigger": "Redis OOM kill", "trigger_citations": ["[log: service-auth.log:131]"],
+        })
+        grounding = result["citation_check"]["verifier"]["trigger_grounding"]
+        self.assertFalse(grounding["grounded"])
+        self.assertEqual(result["citation_check"]["verifier"]["trigger"], "Redis OOM kill")
 
     async def test_listed_conflict_forces_conflicting_status(self):
         result, _ = await self._run({

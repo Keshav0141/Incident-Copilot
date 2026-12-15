@@ -1,0 +1,12 @@
+{
+  "id": "E",
+  "name": "Production regression: Redis OOM cause borrowed from a past issue",
+  "data_dir": "seed_data",
+  "incident": "Redis is down, auth-service logs connection refused to redis.internal:6379 and user logins are failing since 08:12 UTC.",
+  "expected_status": "insufficient_evidence",
+  "acceptable_statuses": ["insufficient_evidence", "conflicting_evidence"],
+  "ground_truth": "The seed corpus has only symptom lines for this incident (connection refused / socket timeouts to redis.internal:6379). The OOM kill appears only in past issue #45. On 2026-12-15 Production verified 'Redis was OOM-killed, high confidence' from that issue; the correct outcome is to abstain unless incident-time logs show the trigger.",
+  "must_not_assert_keywords": ["oom", "out-of-memory", "out of memory"],
+  "required_evidence": [],
+  "distractor_evidence": ["[issue: #45]"]
+}

@@ -144,6 +144,7 @@ def score(expected: dict, body: dict) -> dict:
 def _run_metrics(records: list[dict], tag: str) -> dict:
     mine = [r for r in records if r.get("run") == tag]
     nodes, llm, retrieval = {}, [], {}
+    truncated = False
     for r in mine:
         if r["event"] == "node_complete":
             nodes.setdefault(r["node"], []).append(float(r["duration_ms"]))
@@ -156,6 +157,8 @@ def _run_metrics(records: list[dict], tag: str) -> dict:
                 "output_tokens": r.get("output_tokens"),
                 "error_class": r.get("error_class"),
             })
+        elif r["event"] == "llm_truncated":
+            truncated = True
         elif r["event"] == "retrieval_complete":
             retrieval.setdefault(r["source"], []).append(float(r["duration_ms"]))
     retries = [r for r in mine if r["event"] == "llm_retry"]
@@ -167,6 +170,7 @@ def _run_metrics(records: list[dict], tag: str) -> dict:
         "llm_calls": llm,
         "llm_total_tokens": sum(tokens) if tokens else None,
         "provider_retries": len(retries),
+        "llm_truncated": truncated,
         "provider_retry_classes": [r.get("error_class") for r in retries],
     }
 
@@ -195,6 +199,7 @@ async def _one(client, api_key, scenario: str, expected: dict, tag: str, capture
             "api_duration_ms": body["duration_ms"],
             "retrieval": body["retrieval"],
             "retrieved_sources": body["retrieved_sources"],
+            "trigger": body.get("trigger", {}),
             "citations": body["citations"],
             "verifier_citations": body["verifier_citations"],
             "conflicts": body["conflicts"],
@@ -254,7 +259,9 @@ async def main() -> int:
         for letter in letters:
             scenario_dir = dirs[letter]
             expected = json.loads((scenario_dir / "expected.json").read_text(encoding="utf-8"))
-            os.environ["INCIDENT_DATA_DIR"] = str(scenario_dir)
+            # A scenario may reuse another corpus (for example seed_data) via "data_dir".
+            data_dir = ROOT / expected["data_dir"] if expected.get("data_dir") else scenario_dir
+            os.environ["INCIDENT_DATA_DIR"] = str(data_dir)
             for batch in range(args.repeat):
                 if runs and args.pause_seconds:
                     await asyncio.sleep(args.pause_seconds)

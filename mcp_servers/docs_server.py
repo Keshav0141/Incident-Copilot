@@ -71,11 +71,13 @@ def _keyword_search(query: str, k: int, reason: str = "vector unavailable") -> s
 def _get_collection():
     """Load the persisted Chroma collection lazily; failure is handled by lexical fallback."""
     global _collection
+    # Check the corpus before the cache: the persisted index covers seed_data/runbooks
+    # only, and a process that served the default corpus earlier must not return its
+    # cached index for another corpus.
+    if not uses_default_corpus():
+        return None
     if _collection is not None:
         return _collection
-    if not uses_default_corpus():
-        # The persisted index covers seed_data/runbooks only; another corpus uses BM25.
-        return None
     try:
         import chromadb
         from chromadb.utils import embedding_functions

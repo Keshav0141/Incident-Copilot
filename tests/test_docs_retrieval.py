@@ -22,6 +22,17 @@ class DocsRetrievalModeTests(unittest.TestCase):
         self.assertIn("using Chroma vector", result)
         self.assertIn("vector.md", result)
 
+    def test_cached_index_is_not_reused_for_another_corpus(self):
+        # A live evaluation run served the default corpus first, cached its vector
+        # index, and then returned seed runbooks for a scenario corpus.
+        sentinel = object()
+        with patch.object(docs_server, "_collection", sentinel), \
+                patch.dict(os.environ, {"INCIDENT_DATA_DIR": "evaluation/scenarios/a_known_root_cause"}):
+            self.assertIsNone(docs_server._get_collection())
+        with patch.object(docs_server, "_collection", sentinel):
+            os.environ.pop("INCIDENT_DATA_DIR", None)
+            self.assertIs(docs_server._get_collection(), sentinel)
+
     def test_hybrid_mode_remains_explicit(self):
         with patch.object(docs_server, "_parse_runbooks", return_value=self.chunks), patch.object(
             docs_server, "_vector_search", return_value=self.vector

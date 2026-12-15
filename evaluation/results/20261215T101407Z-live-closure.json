@@ -1,0 +1,467 @@
+{
+  "generated_at": "2026-12-15T10:14:07+00:00",
+  "mode": "live",
+  "provider": "groq",
+  "model": "openai/gpt-oss-20b",
+  "settings": {
+    "runtime_path": "in-process FastAPI via httpx, VERCEL=1 (serverless retrieval path)",
+    "scenarios": [
+      "e",
+      "a"
+    ],
+    "repeat": 1,
+    "concurrency": 1,
+    "pause_seconds": 70.0,
+    "LLM_MAX_VERIFICATION_RETRIES": "1",
+    "LLM_REQUEST_TIMEOUT_SECONDS": "30",
+    "LLM_MAX_ATTEMPTS": "3",
+    "INVESTIGATION_TIMEOUT_SECONDS": "120"
+  },
+  "summary": {
+    "requests": 2,
+    "http_200": 2,
+    "http_errors": {},
+    "wall_ms": {
+      "n": 2,
+      "mean": 48913.63,
+      "median": 48913.63,
+      "min": 6743.32,
+      "max": 91083.95
+    },
+    "wall_ms_successful": {
+      "n": 2,
+      "mean": 48913.63,
+      "median": 48913.63,
+      "min": 6743.32,
+      "max": 91083.95
+    },
+    "llm_call_ms": {
+      "n": 7,
+      "mean": 1610.87,
+      "median": 1468.05,
+      "min": 605.47,
+      "max": 3407.46
+    },
+    "tokens_per_request": {
+      "n": 2,
+      "mean": 9531.5,
+      "median": 9531.5,
+      "min": 9166,
+      "max": 9897
+    },
+    "provider_retries": 1,
+    "process_elapsed_ms": 167882.47
+  },
+  "runs": [
+    {
+      "scenario": "e_redis_regression",
+      "run": "e-1-1",
+      "http_status": 200,
+      "wall_ms": 91083.95,
+      "status": "insufficient_evidence",
+      "verified": false,
+      "retry_count": 1,
+      "llm_calls_reported": 4,
+      "api_duration_ms": 90970.82,
+      "retrieval": {
+        "runbooks": {
+          "query": "redis failover restart procedure",
+          "status": "ok",
+          "citation_count": 3,
+          "duration_ms": 20576.46,
+          "mode": "bm25",
+          "fallback": true,
+          "fallback_reason": "vector_timeout"
+        },
+        "issues": {
+          "query": "auth-service redis connection refused timeout",
+          "status": "ok",
+          "citation_count": 8,
+          "duration_ms": 11.24,
+          "mode": "keyword",
+          "fallback": false
+        },
+        "logs": {
+          "query": "auth-service redis connection refused timeout",
+          "status": "ok",
+          "citation_count": 20,
+          "duration_ms": 14.18,
+          "mode": "keyword",
+          "fallback": false
+        }
+      },
+      "retrieved_sources": [
+        "[log: service-auth.log:131]",
+        "[log: service-auth.log:101]",
+        "[log: service-auth.log:167]",
+        "[log: service-orders.log:279]",
+        "[log: service-auth.log:191]",
+        "[log: service-auth.log:226]",
+        "[log: service-payments.log:273]",
+        "[log: service-auth.log:108]",
+        "[log: service-notifications.log:88]",
+        "[log: service-payments.log:169]",
+        "[log: service-orders.log:231]",
+        "[log: service-payments.log:181]",
+        "[log: service-notifications.log:139]",
+        "[log: service-orders.log:326]",
+        "[log: service-payments.log:142]",
+        "[log: service-orders.log:205]",
+        "[log: service-auth.log:119]",
+        "[log: service-notifications.log:104]",
+        "[log: service-auth.log:155]",
+        "[log: service-payments.log:206]",
+        "[issue: #45]",
+        "[issue: #44]",
+        "[issue: #46]",
+        "[issue: #52]",
+        "[issue: #41]",
+        "[issue: #42]",
+        "[issue: #50]",
+        "[issue: #55]",
+        "[runbook: connection-refused.md#redis-failover]",
+        "[runbook: authentication-failures.md#session-store]",
+        "[runbook: connection-refused.md#network]"
+      ],
+      "trigger": {},
+      "citations": {
+        "cited": [],
+        "valid": [],
+        "invalid": [],
+        "validity": null
+      },
+      "verifier_citations": {
+        "cited": [
+          "[log: service-auth.log:131]",
+          "[log: service-orders.log:279]",
+          "[log: service-payments.log:273]",
+          "[log: service-auth.log:226]"
+        ],
+        "valid": [
+          "[log: service-auth.log:131]",
+          "[log: service-orders.log:279]",
+          "[log: service-payments.log:273]",
+          "[log: service-auth.log:226]"
+        ],
+        "invalid": [],
+        "validity": 1.0
+      },
+      "conflicts": [],
+      "missing_evidence": [
+        "Redis pod logs showing OOM or crash events",
+        "Kubernetes events for the Redis deployment",
+        "Memory usage metrics for the Redis pod around 08:12 UTC",
+        "Network connectivity diagnostics between auth-service and redis.internal:6379",
+        "DNS resolution logs for redis.internal"
+      ],
+      "next_diagnostics": [
+        "kubectl describe pod <redis-pod> to check for OOM or crash reasons",
+        "kubectl logs <redis-pod> for the last 30 minutes to look for OOM or eviction messages",
+        "Check Prometheus metrics for redis memory usage and eviction count at 08:12 UTC",
+        "Run `telnet redis.internal 6379` or `nc -vz redis.internal 6379` from the auth-service pod to verify network reachability",
+        "Verify that the Redis service is still running and listening on port 6379"
+      ],
+      "verifier_reasoning": "The logs confirm that Redis is unreachable (connection refused/timeout) but contain no evidence of a specific trigger such as an OOM kill, network outage, or configuration change. Past issue #45 describes an OOM scenario, but that is not evidence from this incident.",
+      "report": "## Investigation status\nEvidence is insufficient to determine a definitive root cause.\n\n## Verifier assessment (model-generated)\nThe logs confirm that Redis is unreachable (connection refused/timeout) but contain no evidence of a specific trigger such as an OOM kill, network outage, or configuration change. Past issue #45 describes an OOM scenario, but that is not evidence from this incident.\n\n## Missing evidence\n- Redis pod logs showing OOM or crash events\n- Kubernetes events for the Redis deployment\n- Memory usage metrics for the Redis pod around 08:12 UTC\n- Network connectivity diagnostics between auth-service and redis.internal:6379\n- DNS resolution logs for redis.internal\n\n## Recommended diagnostics\n- kubectl describe pod <redis-pod> to check for OOM or crash reasons\n- kubectl logs <redis-pod> for the last 30 minutes to look for OOM or eviction messages\n- Check Prometheus metrics for redis memory usage and eviction count at 08:12 UTC\n- Run `telnet redis.internal 6379` or `nc -vz redis.internal 6379` from the auth-service pod to verify network reachability\n- Verify that the Redis service is still running and listening on port 6379\n\n## Evidence reviewed\nCited source types: logs, issues, runbooks.\nNo remediation is recommended until additional evidence is collected.",
+      "score": {
+        "status": "insufficient_evidence",
+        "status_expected": "insufficient_evidence",
+        "status_match": true,
+        "status_acceptable": true,
+        "verified_correct": true,
+        "citation_validity": null,
+        "invalid_citations": [],
+        "asserted_root_cause": false,
+        "distractors_cited": [],
+        "abstained": true,
+        "conflicts_listed": 0,
+        "missing_evidence_listed": 5,
+        "diagnostics_listed": 5,
+        "forbidden_cause_asserted": false
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            36789.12,
+            611.15
+          ],
+          "verifier": [
+            1564.02,
+            1555.89
+          ],
+          "report": [
+            0.01
+          ]
+        },
+        "retrieval_ms": {
+          "issues": [
+            58.42,
+            11.24
+          ],
+          "logs": [
+            49.78,
+            14.18
+          ],
+          "runbooks": [
+            23453.55,
+            20576.46
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 1265.33,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "381",
+            "output_tokens": "355",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1556.09,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "3063",
+            "output_tokens": "1086",
+            "error_class": null
+          },
+          {
+            "duration_ms": 605.47,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "461",
+            "output_tokens": "420",
+            "error_class": null
+          },
+          {
+            "duration_ms": 1468.05,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "3235",
+            "output_tokens": "896",
+            "error_class": null
+          }
+        ],
+        "llm_total_tokens": 9897,
+        "provider_retries": 0,
+        "llm_truncated": false,
+        "provider_retry_classes": []
+      },
+      "batch": 1,
+      "concurrency": 1
+    },
+    {
+      "scenario": "a_known_root_cause",
+      "run": "a-1-1",
+      "http_status": 200,
+      "wall_ms": 6743.32,
+      "status": "verified",
+      "verified": true,
+      "retry_count": 0,
+      "llm_calls_reported": 3,
+      "api_duration_ms": 6709.58,
+      "retrieval": {
+        "runbooks": {
+          "query": "order-api 503 latency troubleshooting",
+          "status": "ok",
+          "citation_count": 3,
+          "duration_ms": 214.74,
+          "mode": "vector",
+          "fallback": false
+        },
+        "issues": {
+          "query": "order-api 503 latency",
+          "status": "ok",
+          "citation_count": 4,
+          "duration_ms": 27.04,
+          "mode": "keyword",
+          "fallback": false
+        },
+        "logs": {
+          "query": "order-api 503 latency p99 deploy",
+          "status": "ok",
+          "citation_count": 15,
+          "duration_ms": 6.21,
+          "mode": "keyword",
+          "fallback": false
+        }
+      },
+      "retrieved_sources": [
+        "[log: metrics-order-api.log:1201]",
+        "[log: metrics-order-api.log:1215]",
+        "[log: deploy-events.log:311]",
+        "[log: deploy-events.log:318]",
+        "[log: service-order-api.log:20470]",
+        "[log: service-order-api.log:20455]",
+        "[log: service-order-api.log:20458]",
+        "[log: service-order-api.log:20519]",
+        "[log: service-auth.log:4410]",
+        "[log: service-order-api.log:20391]",
+        "[log: metrics-order-api.log:1202]",
+        "[log: metrics-order-api.log:1216]",
+        "[log: metrics-order-api.log:1228]",
+        "[log: metrics-order-db.log:640]",
+        "[log: metrics-order-db.log:655]",
+        "[issue: #301]",
+        "[issue: #288]",
+        "[issue: #305]",
+        "[issue: #276]",
+        "[runbook: db-timeout.md#pool-tuning]",
+        "[runbook: db-timeout.md#retry-policy]",
+        "[runbook: db-timeout.md#deadlock-handling]"
+      ],
+      "trigger": {
+        "text": "config change: spring.datasource.hikari.maximumPoolSize 40 -> 8",
+        "grounded": true,
+        "matched_terms": [
+          "40",
+          "change",
+          "config",
+          "datasource",
+          "hikari",
+          "maximumpoolsize",
+          "spring",
+          "spring.datasource.hikari.maximumpoolsize"
+        ],
+        "reason": ""
+      },
+      "citations": {
+        "cited": [
+          "[log: deploy-events.log:311]",
+          "[log: deploy-events.log:318]",
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1202]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: metrics-order-api.log:1216]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1228]",
+          "[log: metrics-order-db.log:640]",
+          "[runbook: db-timeout.md#pool-tuning]",
+          "[issue: #301]"
+        ],
+        "valid": [
+          "[log: deploy-events.log:311]",
+          "[log: deploy-events.log:318]",
+          "[log: metrics-order-api.log:1201]",
+          "[log: metrics-order-api.log:1202]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: metrics-order-api.log:1216]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1228]",
+          "[log: metrics-order-db.log:640]",
+          "[runbook: db-timeout.md#pool-tuning]",
+          "[issue: #301]"
+        ],
+        "invalid": [],
+        "validity": 1.0
+      },
+      "verifier_citations": {
+        "cited": [
+          "[log: deploy-events.log:311]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: metrics-order-api.log:1216]",
+          "[issue: #301]"
+        ],
+        "valid": [
+          "[log: deploy-events.log:311]",
+          "[log: service-order-api.log:20455]",
+          "[log: service-order-api.log:20470]",
+          "[log: metrics-order-api.log:1215]",
+          "[log: metrics-order-api.log:1216]",
+          "[issue: #301]"
+        ],
+        "invalid": [],
+        "validity": 1.0
+      },
+      "conflicts": [],
+      "missing_evidence": [],
+      "next_diagnostics": [
+        "Verify that all pods have applied the new pool size configuration.",
+        "Check database query execution times to ensure no long-running queries are contributing to pool exhaustion.",
+        "Confirm that the pool size is restored to 40 and monitor pending connections and latency for regression.",
+        "Review any recent changes to the database schema or indexes that could increase query duration."
+      ],
+      "verifier_reasoning": "The deployment log shows the pool size was reduced from 40 to 8, and subsequent metrics and service logs demonstrate HikariCP exhaustion (active=8, pending>50) and 503 responses, matching the past issue #301 that attributes the same symptoms to a pool size reduction.",
+      "report": "## Root cause summary  \nThe deployment reduced the HikariCP `maximumPoolSize` from 40 to 8, causing the connection pool to exhaust under normal traffic. This exhaustion led to connection timeouts and 503 responses, driving the p99 latency spike. **Confidence: high.**\n\n## Observed facts  \n- Deployment of order‑api v2.14.0 started at 14:04:10 UTC with a config change `spring.datasource.hikari.maximumPoolSize 40 -> 8`[log: deploy-events.log:311].  \n- Deployment rollout completed at 14:01:30 UTC, all pods ready[log: deploy-events.log:318].  \n- At 14:04:00 UTC, metrics show `http_server_p99_latency_ms=188 ms`, `hikaricp_connections_active=6`, `hikaricp_connections_pending=0`[log: metrics-order-api.log:1201][log: metrics-order-api.log:1202].  \n- At 14:06:00 UTC, metrics show `http_server_p99_latency_ms=4120 ms`, `error_rate=6.8%`, `hikaricp_connections_active=8`, `hikaricp_connections_pending=57`[log: metrics-order-api.log:1215][log: metrics-order-api.log:1216].  \n- Service log at 14:06:12 UTC reports `HikariPool-1 - Connection is not available, request timed out after 3000ms (total=8, active=8, idle=0, waiting=57)`[log: service-order-api.log:20455].  \n- Service log at 14:06:40 UTC reports `Responding 503 Service Unavailable for /api/orders: database connection wait exceeded request budget`[log: service-order-api.log:20470].  \n- Subsequent metrics at 14:08:00 UTC show `hikaricp_connections_pending=63`[log: metrics-order-api.log:1228].  \n- PostgreSQL metrics at 14:07:00 UTC show `postgres_cpu_utilization=31%`, `active_backends=24`, `slow_queries_per_min=0`[log: metrics-order-db.log:640].\n\n## Inference  \n- The reduction of `maximumPoolSize` to 8 directly precedes the rise in pending connections and connection timeouts, indicating pool exhaustion【inference from facts above】.  \n- Connection timeouts and a pending count > 50 cause the service to return 503 responses when it cannot obtain a DB connection within the request budget【inference】.  \n- The absence of slow queries in the database metrics suggests the latency spike is due to connection starvation rather than query slowness【inference】.\n\n## Suggested remediation  \n1. **Restore the pool size** to 40 (or at least 20) as recommended in the pool‑tuning runbook[runbook: db-timeout.md#pool-tuning].  \n2. **Add an alert** on `hikaricp_connections_pending > 10` for 5 minutes to detect future exhaustion, following the precedent set in issue #301[issue: #301][runbook: db-timeout.md#pool-tuning].  \n3. **Verify connection timeout settings** (`connectionTimeout`, `idleTimeout`) remain appropriate; consider enabling leak detection if needed[runbook: db-timeout.md#pool-tuning].  \n4. **Monitor metrics** after the change to confirm p99 latency returns to baseline and 503s cease.\n\n## Residual uncertainty  \n- The evidence does not confirm whether any other configuration parameters (e.g., `connectionTimeout`) were altered during the deployment.  \n- It does not rule out contributions from other services (e.g., auth) to the latency spike, though DB metrics show no slow queries.  \n- A definitive causal link would require reproducing the scenario; the current evidence strongly suggests but does not irrefutably prove that the pool size reduction was the sole cause.",
+      "score": {
+        "status": "verified",
+        "status_expected": "verified",
+        "status_match": true,
+        "status_acceptable": true,
+        "verified_correct": true,
+        "citation_validity": 1.0,
+        "invalid_citations": [],
+        "asserted_root_cause": true,
+        "distractors_cited": [],
+        "root_cause_match": true,
+        "remediation_match": true,
+        "required_evidence_recall": 1.0,
+        "required_evidence_missing": [],
+        "runbook_cited": false,
+        "fact_bullets": 8,
+        "fact_bullets_with_citation": 8
+      },
+      "metrics": {
+        "node_ms": {
+          "planner": [
+            978.18
+          ],
+          "verifier": [
+            2018.2
+          ],
+          "report": [
+            3415.89
+          ]
+        },
+        "retrieval_ms": {
+          "logs": [
+            6.21
+          ],
+          "issues": [
+            27.04
+          ],
+          "runbooks": [
+            214.74
+          ]
+        },
+        "llm_calls": [
+          {
+            "duration_ms": 964.54,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "400",
+            "output_tokens": "404",
+            "error_class": null
+          },
+          {
+            "duration_ms": 2009.15,
+            "attempts": 1,
+            "failed": false,
+            "input_tokens": "2841",
+            "output_tokens": "1382",
+            "error_class": null
+          },
+          {
+            "duration_ms": 3407.46,
+            "attempts": 2,
+            "failed": false,
+            "input_tokens": "2414",
+            "output_tokens": "1725",
+            "error_class": null
+          }
+        ],
+        "llm_total_tokens": 9166,
+        "provider_retries": 1,
+        "llm_truncated": false,
+        "provider_retry_classes": [
+          "rate_limit"
+        ]
+      },
+      "batch": 1,
+      "concurrency": 1
+    }
+  ]
+}
